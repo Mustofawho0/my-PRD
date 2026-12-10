@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --color-primary: #0f766e;
+    --color-primary-hover: #115e59;
+    --color-on-primary: #ffffff;
+    --color-secondary: #0d9488;
+    --color-accent: #c2410c;
+    --color-on-accent: #ffffff;
+    --color-bg: #f8fafc;
+    --color-surface: #ffffff;
+    --color-surface-muted: #f1f5f9;
+    --color-text: #0f172a;
+    --color-text-muted: #475569;
+    --color-border: #e2e8f0;
+  }
+
+  .dark {
+    --color-primary: #14b8a6;
+    --color-primary-hover: #2dd4bf;
+    --color-on-primary: #042f2e;
+    --color-secondary: #0d9488;
+    --color-accent: #fb923c;
+    --color-on-accent: #1c1917;
+    --color-bg: #090d16;
+    --color-surface: #0f172a;
+    --color-surface-muted: #1e293b;
+    --color-text: #f1f5f9;
+    --color-text-muted: #94a3b8;
+    --color-border: #1e293b;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    margin: 0;
+  }
+
+  code,
+  pre,
+  textarea.font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Reduced motion support (WCAG 2.3.3) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Markdown Rendered PRD Typography */
+.prd-prose {
+  color: inherit;
+  line-height: 1.7;
+  font-size: 0.965rem;
+}
+
+.prd-prose h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 0;
+  margin-bottom: 1rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 2px solid rgba(13, 148, 136, 0.25);
+  letter-spacing: -0.02em;
+}
+
+.prd-prose h2 {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  letter-spacing: -0.01em;
+  scroll-margin-top: 5rem;
+}
+
+.prd-prose h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.4rem;
+  margin-bottom: 0.5rem;
+  scroll-margin-top: 5rem;
+}
+
+.prd-prose h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-top: 1.1rem;
+  margin-bottom: 0.4rem;
+}
+
+.prd-prose p {
+  margin-top: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+
+.prd-prose ul,
+.prd-prose ol {
+  margin-top: 0.5rem;
+  margin-bottom: 1rem;
+  padding-left: 1.5rem;
+}
+
+.prd-prose ul {
+  list-style-type: disc;
+}
+
+.prd-prose ol {
+  list-style-type: decimal;
+}
+
+.prd-prose li {
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.prd-prose blockquote {
+  border-left: 4px solid #0d9488;
+  padding: 0.65rem 1rem;
+  margin: 1rem 0;
+  background-color: rgba(13, 148, 136, 0.08);
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.prd-prose code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.35rem;
+  background-color: rgba(148, 163, 184, 0.2);
+}
+
+.prd-prose pre {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  padding: 1rem;
+  border-radius: 0.65rem;
+  overflow-x: auto;
+  background-color: #0f172a;
+  color: #e2e8f0;
+  margin: 1rem 0;
+  border: 1px solid #1e293b;
+}
+
+.prd-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.15rem 0;
+  font-size: 0.9rem;
+}
+
+.prd-prose th,
+.prd-prose td {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  padding: 0.6rem 0.8rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.prd-prose th {
+  background-color: rgba(13, 148, 136, 0.1);
+  font-weight: 600;
+}
+
+.prd-prose hr {
+  border: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.3);
+  margin: 1.75rem 0;
+}
+
+.prd-prose a {
+  color: #0d9488;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dark .prd-prose a {
+  color: #2dd4bf;
+}
+
+/* Print-to-PDF optimization */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  .print-container {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .prd-prose h1,
+  .prd-prose h2,
+  .prd-prose h3 {
+    page-break-after: avoid;
+    color: #0f172a !important;
+  }
+
+  .prd-prose table,
+  .prd-prose pre {
+    page-break-inside: avoid;
+  }
+}

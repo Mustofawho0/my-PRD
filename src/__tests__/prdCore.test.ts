@@ -1,0 +1,737 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_AI_SETTINGS,
+  detectModelFamily,
+  mergeModelLists,
+  PROVIDER_LIST,
+} from '../config/aiProviders';
+import { compareByRateLimit, estimateRateLimits } from '../config/rateLimits';
+import {
+  buildAvailableAiCandidates,
+  fetchLiveFreeModels,
+  generateAiCompletionStream,
+} from '../services/aiClient';
+import {
+  buildDirectPromptPrdPrompts,
+  buildPrdGenerationPrompts,
+  buildPrdRefinePrompts,
+  QUICK_REFINE_ACTIONS,
+} from '../services/prdPrompts';
+import {
+  createStarterPrdDocument,
+  extractTitleFromMarkdown,
+} from '../services/storageService';
+import {
+  extractTocHeadings,
+  parseWorkspaceBackupJson,
+  renderSafeMarkdownHtml,
+} from '../utils/markdownAndExport';
+import {
+  applyPartialPrdCorrection,
+  convertLegacyDiagramBlockToText,
+  isPlaceholderOrEmptyContent,
+  normalizePrdMarkdown,
+  stripPrdPrefix,
+} from '../utils/prdNormalizer';
+import { compressPrdContextLongLLMLingua } from '../utils/llmlinguaCompressor';
+import { parseReasoningStream } from '../utils/reasoningParser';
+
+describe('parseReasoningStream (DeepSeek-R1 & Qwen3 thinking parser)', () => {
+  it('separates closed <think> blocks from clean PRD markdown', () => {
+    const raw =
+      '<think>Analisis persona dan kebutuhan MVP kasir</think>\n# PRD: KasirPintar\n\n## 1. Ringkasan';
+    const res = parseReasoningStream(raw);
+    expect(res.isThinking).toBe(false);
+    expect(res.reasoningContent).toBe('Analisis persona dan kebutuhan MVP kasir');
+    expect(res.cleanContent).toBe('# PRD: KasirPintar\n\n## 1. Ringkasan');
+  });
+
+  it('detects active mid-stream unclosed <think> tags cleanly', () => {
+    const raw = '<think>Menyusun arsitektur database PostgreSQL...';
+    const res = parseReasoningStream(raw);
+    expect(res.isThinking).toBe(true);
+    expect(res.cleanContent).toBe('');
+    expect(res.reasoningContent).toContain('Menyusun arsitektur database');
+  });
+
+  it('combines explicit reasoning_content delta with clean text', () => {
+    const res = parseReasoningStream('# PRD: Aplikasi Web', 'Langkah penalaran 1');
+    expect(res.isThinking).toBe(false);
+    expect(res.reasoningContent).toBe('Langkah penalaran 1');
+    expect(res.cleanContent).toBe('# PRD: Aplikasi Web');
+  });
+});
+
+describe('renderSafeMarkdownHtml & extractTocHeadings', () => {
+  it('renders sanitized GFM HTML with heading anchor IDs', () => {
+    const md = `# Sistem Kasir\n\n## 1. Ringkasan Eksekutif\nParagraf **utama**.\n\n<script>alert("xss")</script>`;
+    const html = renderSafeMarkdownHtml(md);
+
+    expect(html).toContain('<h2 id="1-ringkasan-eksekutif">1. Ringkasan Eksekutif</h2>');
+    expect(html).toContain('<strong>utama</strong>');
+    expect(html).not.toContain('<script>');
+  });
+
+  it('extracts H2 and H3 headings while ignoring code fences', () => {
+    const md = `# Judul Utama\n## 1. Ringkasan Eksekutif\n### 1.1 Visi Produk\n\`\`\`bash\n## komentar di dalam kode\n\`\`\`\n## 2. Metrik KPI`;
+    const toc = extractTocHeadings(md);
+    expect(toc).toHaveLength(3);
+    expect(toc[0]).toMatchObject({ text: '1. Ringkasan Eksekutif', level: 2 });
+    expect(toc[1]).toMatchObject({ text: '1.1 Visi Produk', level: 3 });
+    expect(toc[2]).toMatchObject({ text: '2. Metrik KPI', level: 2 });
+  });
+
+  it('prevents white flash on refresh via synchronous theme script, critical dark/light CSS, and accessible boot loader in index.html', () => {
+    const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8');
+
+    // Synchronous pre-paint theme restoration matching storageService key
+    expect(indexHtml).toContain("localStorage.getItem('prd_studio_theme_v1')");
+    expect(indexHtml).toContain("root.classList.add('dark')");
+
+    // Critical light & dark canvas background before external CSS/JS bundles arrive
+    expect(indexHtml).toContain('background-color: #f8fafc');
+    expect(indexHtml).toContain('background-color: #090d16');
+
+    // Accessible pre-React loading shell inside #root with reduced-motion support
+    expect(indexHtml).toContain('role="status"');
+    expect(indexHtml).toContain('Memuat PRD Studio AI...');
+    expect(indexHtml).toContain('prefers-reduced-motion: reduce');
+  });
+});
+
+describe('AI Provider Config & Backup Validation', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('auto-discovers live models just-in-time and emits natural Indonesian loading status without raw model IDs', async () => {
+    const statusLogs: string[] = [];
+    const discoveredCache: Record<string, string[]> = {};
+    let completionAttempts = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/models')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'deepseek/deepseek-chat-v3:free',
+                  name: 'DeepSeek V3 Free',
+                  pricing: { prompt: '0', completion: '0' },
+                },
+                {
+                  id: 'qwen/qwen3-32b:free',
+                  name: 'Qwen 3 32B Free',
+                  pricing: { prompt: '0', completion: '0' },
+                },
+              ],
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
+        }
+
+        completionAttempts += 1;
+        if (completionAttempts === 1) {
+          return new Response(JSON.stringify({ error: { message: 'Rate limit' } }), {
+            status: 429,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '# Kasir Kopi\n\n## 1. Ringkasan\nAplikasi kasir.',
+                },
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      }),
+    );
+
+    const result = await generateAiCompletionStream({
+      settings: {
+        ...DEFAULT_AI_SETTINGS,
+        autoRoute: true,
+        activeProvider: 'openrouter',
+        useLocalProxy: false,
+        selectedModels: {
+          ...DEFAULT_AI_SETTINGS.selectedModels,
+          openrouter: 'retired/old-hardcoded-model:free',
+        },
+        apiKeys: {
+          ...DEFAULT_AI_SETTINGS.apiKeys,
+          openrouter: 'sk-or-test-key',
+        },
+      },
+      onModelsDiscovered: (prov, list) => {
+        discoveredCache[prov] = list.map((m) => m.id);
+      },
+      systemPrompt: 'System',
+      userPrompt: 'Buatkan aplikasi kasir kopi',
+      callbacks: {
+        onStatus: (msg) => statusLogs.push(msg),
+        onUpdate: () => {},
+      },
+    });
+
+    expect(result.cleanContent).toContain('# Kasir Kopi');
+    expect(result.modelId).toBe('qwen/qwen3-32b:free');
+    expect(discoveredCache.openrouter).toEqual([
+      'deepseek/deepseek-chat-v3:free',
+      'qwen/qwen3-32b:free',
+    ]);
+    expect(statusLogs).toContain(
+      'Sedang mempelajari kebutuhan produk dan menyiapkan kerangka dokumen...',
+    );
+    expect(statusLogs).toContain(
+      'Menyesuaikan jalur layanan terbaik agar penyusunan dokumen tetap berjalan lancar...',
+    );
+    for (const log of statusLogs) {
+      expect(log).not.toContain('AI Otomatis memilih');
+      expect(log).not.toContain('OpenRouter');
+      expect(log).not.toContain('deepseek');
+    }
+  });
+
+  it('detects DeepSeek, Qwen, Gemini, and Llama model families', () => {
+    expect(detectModelFamily('deepseek/deepseek-r1:free')).toBe('deepseek');
+    expect(detectModelFamily('qwen/qwen3-235b-a22b:free')).toBe('qwen');
+    expect(detectModelFamily('gemini-2.5-flash')).toBe('gemini');
+    expect(detectModelFamily('llama-3.3-70b-versatile')).toBe('llama');
+  });
+
+  it('has zero hardcoded models in aiProviders.ts and enables live model sync across all 5 providers', () => {
+    expect(DEFAULT_AI_SETTINGS.activeProvider).toBe('gemini');
+    expect(DEFAULT_AI_SETTINGS.autoRoute).toBe(true);
+    for (const prov of PROVIDER_LIST) {
+      expect(prov.defaultModels).toEqual([]);
+      expect(prov.supportsLiveModelSync).toBe(true);
+      expect(DEFAULT_AI_SETTINGS.selectedModels[prov.id]).toBe('');
+    }
+  });
+
+  it('fetches and filters live available text models across Gemini, HuggingFace, and Custom Cloud', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/gemini-models')) {
+          return new Response(
+            JSON.stringify({
+              models: [
+                {
+                  name: 'models/gemini-2.5-flash',
+                  displayName: 'Gemini 2.5 Flash',
+                  supportedActions: ['generateContent'],
+                },
+                {
+                  name: 'models/gemini-embedding-001',
+                  displayName: 'Gemini Embedding',
+                  supportedActions: ['embedContent'],
+                },
+                {
+                  name: 'models/gemini-2.5-flash-preview-tts',
+                  displayName: 'Gemini TTS',
+                  supportedActions: ['generateContent'],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('router.huggingface.co/v1/models')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                { id: 'Qwen/Qwen3-32B' },
+                { id: 'openai/whisper-large-v3' },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              name: 'DeepSeek-V3-0324',
+              friendly_name: 'DeepSeek V3',
+              task: 'chat-completion',
+            },
+            {
+              name: 'text-embedding-3-small',
+              friendly_name: 'Embedding Small',
+              task: 'embeddings',
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    const testSettings = {
+      ...DEFAULT_AI_SETTINGS,
+      useLocalProxy: false,
+    };
+
+    const geminiLive = await fetchLiveFreeModels('gemini', testSettings, {
+      serverGeminiReady: true,
+    });
+    expect(geminiLive.map((m) => m.id)).toEqual(['gemini-2.5-flash']);
+
+    const hfLive = await fetchLiveFreeModels('huggingface', testSettings);
+    expect(hfLive.map((m) => m.id)).toEqual(['Qwen/Qwen3-32B']);
+
+    const customLive = await fetchLiveFreeModels('custom', testSettings);
+    expect(customLive.map((m) => m.id)).toEqual(['DeepSeek-V3-0324']);
+  });
+
+  it('auto-selects available live AI even when activeProvider has no API key', () => {
+    const candidates = buildAvailableAiCandidates(
+      {
+        ...DEFAULT_AI_SETTINGS,
+        autoRoute: true,
+        activeProvider: 'openrouter',
+      },
+      {
+        serverGeminiReady: true,
+        cachedModels: {
+          gemini: [
+            { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', family: 'gemini' },
+            { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', family: 'gemini' },
+          ],
+        },
+      },
+    );
+
+    expect(candidates.length).toBeGreaterThanOrEqual(2);
+    expect(candidates[0]).toEqual({
+      providerId: 'gemini',
+      modelId: 'gemini-2.5-flash-lite',
+    });
+    expect(candidates[1]).toEqual({
+      providerId: 'gemini',
+      modelId: 'gemini-2.5-flash',
+    });
+  });
+
+  it('ranks auto-route candidates by estimated TPM first, then RPM, across providers', () => {
+    const candidates = buildAvailableAiCandidates(
+      {
+        ...DEFAULT_AI_SETTINGS,
+        autoRoute: true,
+        activeProvider: 'groq',
+        apiKeys: {
+          ...DEFAULT_AI_SETTINGS.apiKeys,
+          groq: 'gsk_test_key',
+          openrouter: 'sk-or-test',
+        },
+      },
+      {
+        serverGeminiReady: true,
+        cachedModels: {
+          groq: [
+            { id: 'qwen/qwen3-32b', label: 'Qwen 3 32B', family: 'qwen' },
+            { id: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Scout', family: 'llama' },
+          ],
+          openrouter: [
+            { id: 'deepseek/deepseek-r1:free', label: 'DeepSeek R1', family: 'deepseek' },
+          ],
+          gemini: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', family: 'gemini' }],
+        },
+      },
+    );
+
+    expect(candidates.map((c) => c.modelId)).toEqual([
+      'gemini-2.5-flash',
+      'deepseek/deepseek-r1:free',
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'qwen/qwen3-32b',
+    ]);
+  });
+
+  it('puts the auto-test verified candidate first in auto-route mode', () => {
+    const candidates = buildAvailableAiCandidates(
+      {
+        ...DEFAULT_AI_SETTINGS,
+        autoRoute: true,
+        autoVerified: { providerId: 'gemini', modelId: 'gemini-2.5-flash' },
+      },
+      {
+        serverGeminiReady: true,
+        cachedModels: {
+          gemini: [
+            { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', family: 'gemini' },
+            { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', family: 'gemini' },
+          ],
+        },
+      },
+    );
+
+    expect(candidates[0]).toEqual({ providerId: 'gemini', modelId: 'gemini-2.5-flash' });
+  });
+
+  it('estimates free-tier rate limits and compares TPM before RPM', () => {
+    expect(estimateRateLimits('groq', 'qwen/qwen3-32b')).toEqual({ rpm: 60, tpm: 6_000 });
+    expect(estimateRateLimits('gemini', 'gemma-3-27b-it').tpm).toBe(15_000);
+    expect(estimateRateLimits('custom', 'anything')).toEqual({ rpm: 10, tpm: 8_000 });
+    expect(
+      compareByRateLimit({ rpm: 5, tpm: 250_000 }, { rpm: 60, tpm: 6_000 }),
+    ).toBeLessThan(0);
+    expect(
+      compareByRateLimit({ rpm: 15, tpm: 250_000 }, { rpm: 10, tpm: 250_000 }),
+    ).toBeLessThan(0);
+  });
+
+  it('pools multiple configured providers from live fetched catalogs into a deduplicated failover queue', () => {
+    const candidates = buildAvailableAiCandidates(
+      {
+        ...DEFAULT_AI_SETTINGS,
+        autoRoute: true,
+        apiKeys: {
+          ...DEFAULT_AI_SETTINGS.apiKeys,
+          groq: 'gsk_test_key',
+          openrouter: 'sk-or-test',
+        },
+      },
+      {
+        serverGeminiReady: true,
+        cachedModels: {
+          gemini: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', family: 'gemini' }],
+          groq: [{ id: 'qwen/qwen3-32b', label: 'Qwen 3 32B', family: 'qwen' }],
+          openrouter: [
+            { id: 'deepseek/deepseek-r1:free', label: 'DeepSeek R1', family: 'deepseek' },
+          ],
+        },
+      },
+    );
+
+    const providersInQueue = new Set(candidates.map((c) => c.providerId));
+    expect(providersInQueue.has('gemini')).toBe(true);
+    expect(providersInQueue.has('groq')).toBe(true);
+    expect(providersInQueue.has('openrouter')).toBe(true);
+  });
+
+  it('builds a full text-only PRD prompt directly from a 1-line quick prompt without PRD: prefix', () => {
+    const { systemPrompt, userPrompt } = buildDirectPromptPrdPrompts(
+      'Buatkan PRD aplikasi reservasi klinik gigi berbasis web',
+    );
+    expect(systemPrompt).toContain('Product Requirements Document');
+    expect(systemPrompt).toContain('# <Nama Produk>');
+    expect(systemPrompt).toContain('MURNI PENJABARAN TEKS & TABEL');
+    expect(systemPrompt).not.toContain('# PRD:');
+    expect(userPrompt).toContain('reservasi klinik gigi');
+    expect(userPrompt).toContain('tanpa blok kode diagram');
+  });
+
+  it('prioritizes and deduplicates live fetched models exclusively over stale defaults', () => {
+    const staleDefaults = [
+      {
+        id: 'retired/stale-model',
+        label: 'Stale Default',
+        family: 'other' as const,
+      },
+    ];
+    const merged = mergeModelLists(staleDefaults, [
+      {
+        id: 'qwen/qwen3-14b:free',
+        label: 'Qwen 3 14B Free',
+        family: 'qwen',
+      },
+      {
+        id: 'qwen/qwen3-14b:free',
+        label: 'Qwen 3 14B Duplicate',
+        family: 'qwen',
+      },
+    ]);
+    const ids = merged.map((m) => m.id);
+    expect(ids).toEqual(['qwen/qwen3-14b:free']);
+  });
+
+  it('builds structured text-only PRD prompt with business flow and service integration sections', () => {
+    const { systemPrompt, userPrompt } = buildPrdGenerationPrompts({
+      productName: 'EduPintar',
+      problemAndIdea: 'Platform belajar adaptif berbasis active recall untuk mahasiswa.',
+      targetUsers: 'Mahasiswa',
+      platforms: ['Web App'],
+      keyFeatures: 'Generator kuis otomatis',
+      depth: 'standard',
+      language: 'id',
+    });
+    expect(systemPrompt).toContain('Product Requirements Document');
+    expect(systemPrompt).toContain('# <Nama Produk>');
+    expect(systemPrompt).toContain('MURNI PENJABARAN TEKS & TABEL');
+    expect(systemPrompt).not.toContain('# PRD:');
+    expect(userPrompt).toContain('EduPintar');
+    expect(userPrompt).toContain('Alur Integrasi Layanan');
+    expect(QUICK_REFINE_ACTIONS.some((a) => a.id === 'business_flow')).toBe(true);
+  });
+
+  it('validates imported workspace JSON backup and strips legacy PRD: prefixes', () => {
+    const validPayload = JSON.stringify({
+      documents: [
+        {
+          id: 'doc-1',
+          title: 'PRD: Uji Backup',
+          content: '# PRD: Uji Backup',
+        },
+      ],
+    });
+    const docs = parseWorkspaceBackupJson(validPayload);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]?.title).toBe('Uji Backup');
+    expect(docs[0]?.content).toBe('# Uji Backup');
+    expect(() => parseWorkspaceBackupJson('{"documents":[]}')).toThrow();
+  });
+});
+
+describe('Anti-Slop Cleanup, Text-Only Flow Conversion & Deterministic PRD Numbering (prdNormalizer)', () => {
+  it('detects and strips legacy "PRD: Dokumen Baru" placeholder slop completely', () => {
+    const legacyStubOnly =
+      '# PRD: Dokumen Baru\n\nMulai tulis atau gunakan tombol **Buat PRD Baru (AI)**.';
+    expect(isPlaceholderOrEmptyContent(legacyStubOnly)).toBe(true);
+    expect(normalizePrdMarkdown(legacyStubOnly)).toBe('');
+
+    const pollutedAppendedDoc = `# PRD: Dokumen Baru\n\nMulai tulis atau gunakan tombol **Buat PRD Baru (AI)**.\n\n---\n\n# PRD: Aplikasi Kasir UMKM\n\n## 2. Ringkasan Eksekutif\nIsi ringkasan.\n\n## Detail User Stories\nIsi stories.`;
+    const cleaned = normalizePrdMarkdown(pollutedAppendedDoc);
+
+    expect(cleaned).not.toContain('PRD: Dokumen Baru');
+    expect(cleaned).not.toContain('Mulai tulis atau gunakan tombol');
+    expect(cleaned).toContain('# Aplikasi Kasir UMKM');
+    expect(cleaned).not.toContain('# PRD:');
+    expect(cleaned).toContain('## 1. Ringkasan Eksekutif');
+    expect(cleaned).toContain('## 2. Detail User Stories');
+  });
+
+  it('strips single, repeated, bolded, and streaming PRD: prefixes and uses pure text in starter document', () => {
+    expect(stripPrdPrefix('PRD: Aplikasi Kasir')).toBe('Aplikasi Kasir');
+    expect(stripPrdPrefix('PRD: PRD: Klinik Pintar')).toBe('Klinik Pintar');
+    expect(stripPrdPrefix('**PRD:** Sistem Gudang')).toBe('Sistem Gudang');
+    expect(stripPrdPrefix('**PRD: Sistem Gudang**')).toBe('Sistem Gudang');
+    expect(stripPrdPrefix('PRD Studio AI')).toBe('PRD Studio AI');
+
+    expect(
+      normalizePrdMarkdown('# PRD: Kasir Cepat', { isStreaming: true }),
+    ).toBe('# Kasir Cepat');
+
+    const starter = createStarterPrdDocument();
+    expect(starter.title.startsWith('PRD:')).toBe(false);
+    expect(starter.content.startsWith('# TaskFlow:')).toBe(true);
+    expect(starter.content).toContain('## 5. Arsitektur & Alur Integrasi Sistem');
+    expect(starter.content).toContain('1. **Pengiriman Spesifikasi Fitur');
+    expect(starter.content).not.toContain('```');
+
+    expect(extractTitleFromMarkdown('# PRD: Portal Warga', 'Dokumen Tanpa Judul')).toBe(
+      'Portal Warga',
+    );
+    expect(extractTitleFromMarkdown('## 1. Ringkasan Produk', 'Dokumen Tanpa Judul')).toBe(
+      'Ringkasan Produk',
+    );
+  });
+
+  it('enforces detailed text-only Business & User Flow prompts and converts legacy diagram fences to numbered text', () => {
+    const { systemPrompt, userPrompt } = buildDirectPromptPrdPrompts('Aplikasi kasir toko roti');
+    expect(systemPrompt).toContain('JANGAN TERLALU SINGKAT');
+    expect(userPrompt).toContain('## 4. Alur Bisnis & Pengguna, User Stories & Acceptance Criteria');
+    expect(userPrompt).toContain('JANGAN terlalu singkat satu baris');
+
+    const seqText = convertLegacyDiagramBlockToText(`sequenceDiagram
+      participant Kasir as Kasir Toko
+      participant POS as Layanan POS
+      Kasir->>POS: Pilih menu roti
+      POS-->>Kasir: Cetak struk transaksi`);
+
+    expect(seqText).toContain('1. **Kasir Toko ke Layanan POS**: Pilih menu roti.');
+    expect(seqText).toContain('2. **Layanan POS ke Kasir Toko**: Cetak struk transaksi.');
+
+    const legacyDocWithFlowchart = `# Kasir Roti
+
+## 1. Ringkasan Eksekutif
+Ringkasan produk.
+
+## 2. Alur Bisnis
+\`\`\`flowchart
+flowchart TD
+  Start(["Kasir Pilih Menu"]) --> Check{"Stok Cukup?"}
+  Check -->|"Ya"| Pay["Proses Pembayaran QRIS"]
+\`\`\``;
+
+    const normalized = normalizePrdMarkdown(legacyDocWithFlowchart);
+    expect(normalized).not.toContain('flowchart TD');
+    expect(normalized).toContain('1. **Kasir Pilih Menu** berlanjut ke tahap **Stok Cukup?**.');
+    expect(normalized).toContain('2. **Stok Cukup?** (apabila *Ya*) berlanjut ke tahap **Proses Pembayaran QRIS**.');
+  });
+
+  it('renumbers mismatched H2 sections, H3 sub-sections, and broken ordered lists while leaving technical code blocks intact', () => {
+    const brokenMd = `Tentu, berikut adalah dokumen PRD Anda:
+
+# PRD: PRD: Klinik Pintar — Sistem Antrean
+
+## 1. Ringkasan
+Ringkasan singkat.
+
+## 4. Arsitektur & Alur
+### 5.1 Alur Pendaftaran
+1. Pasien memilih poli
+   - Sub catatan
+1. Sistem menerbitkan nomor antrean
+4. Dokter memanggil pasien
+
+### Kontrak Payload JSON
+\`\`\`json
+{
+  "step": "1. Input",
+  "next": "3. Output"
+}
+\`\`\`
+
+## Tambahan KPI
+1. Waktu tunggu < 10 menit
+
+Paragraf pemisah daftar baru.
+
+5. Tingkat kepuasan >= 90%
+
+Semoga dokumen PRD ini membantu!`;
+
+    const normalized = normalizePrdMarkdown(brokenMd);
+
+    expect(normalized.startsWith('# Klinik Pintar: Sistem Antrean')).toBe(true);
+    expect(normalized).not.toContain('# PRD:');
+    expect(normalized).not.toContain('Semoga dokumen PRD ini membantu');
+
+    expect(normalized).toContain('## 1. Ringkasan');
+    expect(normalized).toContain('## 2. Arsitektur & Alur');
+    expect(normalized).toContain('### 2.1 Alur Pendaftaran');
+    expect(normalized).toContain('### 2.2 Kontrak Payload JSON');
+    expect(normalized).toContain('## 3. Tambahan KPI');
+
+    expect(normalized).toContain('1. Pasien memilih poli');
+    expect(normalized).toContain('2. Sistem menerbitkan nomor antrean');
+    expect(normalized).toContain('3. Dokter memanggil pasien');
+    expect(normalized).toContain('1. Tingkat kepuasan >= 90%');
+
+    // Leaves technical JSON code fence untouched
+    expect(normalized).toContain('"step": "1. Input"');
+    expect(normalized).toContain('"next": "3. Output"');
+  });
+
+  it('calculates exact next section number when appending new PRD section', () => {
+    const current = `# PRD: Demo\n\n## 1. Ringkasan\nA\n\n## 2. Masalah\nB`;
+    const { systemPrompt, userPrompt } = buildPrdRefinePrompts({
+      currentContent: current,
+      instruction: 'Tambahkan bab KPI',
+      mode: 'append',
+    });
+    expect(systemPrompt).toContain('## 3.');
+    expect(userPrompt).toContain('bab ke-3');
+  });
+
+  it('builds surgical partial-revision prompt for mode="correct" and preserves targeted section verbatim in LongLLMLingua', () => {
+    const basePrd = `# KasirPintar
+
+## 1. Ringkasan Eksekutif
+Aplikasi kasir UMKM ritel dengan target aktivasi >= 75%.
+
+## 2. Latar Belakang & Masalah
+Pencatatan stok manual di buku sering menyebabkan selisih kas bulanan.
+
+## 3. Arsitektur Sistem & Tech Stack
+Frontend memakai React 19, backend memakai Node.js dan database MySQL 8.
+
+## 4. Metrik Keberhasilan (KPI)
+Waktu transaksi rata-rata < 20 detik.`;
+
+    const { systemPrompt, userPrompt } = buildPrdRefinePrompts({
+      currentContent: basePrd,
+      instruction: 'Ubah database pada Bab 3 menjadi PostgreSQL 16 dan tambahkan Redis cache.',
+      mode: 'correct',
+    });
+
+    expect(systemPrompt).toContain('revisi sebagian secara terarah');
+    expect(systemPrompt).toContain('HANYA bab yang direvisi');
+    expect(systemPrompt).toContain('DILARANG KERAS menulis ulang');
+    expect(userPrompt).toContain('Instruksi Revisi Sebagian');
+    expect(userPrompt).toContain('## <NomorAsli>. <Judul Bab>');
+
+    // Even under a tight context budget, explicit "Bab 3" keeps Section 3 100% verbatim
+    const compressedCtx = compressPrdContextLongLLMLingua({
+      currentContent: basePrd,
+      instruction: 'Ubah database pada Bab 3 menjadi PostgreSQL 16',
+      mode: 'correct',
+      targetTokenBudget: 60,
+    });
+    expect(compressedCtx.compressedPrompt).toContain(
+      'Frontend memakai React 19, backend memakai Node.js dan database MySQL 8.',
+    );
+  });
+
+  it('surgically merges partial section, misnumbered topic section, and sub-section updates without touching other sections', () => {
+    const basePrd = `# KasirPintar
+
+## 1. Ringkasan Eksekutif
+Aplikasi kasir UMKM ritel dengan target aktivasi >= 75%.
+
+## 2. Alur Pengguna & User Stories
+### 2.1 Alur Kasir
+1. Kasir memindai produk.
+
+### 2.2 Daftar User Stories
+- **US-01**: Kasir mencatat pembayaran tunai.
+
+## 3. Arsitektur Sistem & Tech Stack
+Frontend memakai React 19 dan database MySQL 8.
+
+## 4. Metrik Keberhasilan (KPI)
+Waktu transaksi rata-rata < 20 detik.`;
+
+    // 1. Direct numbered section patch (with stray LLM omission comment stripped)
+    const patchedByNumber = applyPartialPrdCorrection(
+      basePrd,
+      `[Bab lainnya tetap sama]\n\n## 3. Arsitektur Sistem & Tech Stack\nFrontend memakai React 19, database PostgreSQL 16, dan Redis 7 untuk cache sesi.\n\n...`,
+    );
+    expect(patchedByNumber).toContain('Aplikasi kasir UMKM ritel dengan target aktivasi >= 75%.');
+    expect(patchedByNumber).toContain('### 2.1 Alur Kasir');
+    expect(patchedByNumber).toContain('PostgreSQL 16, dan Redis 7');
+    expect(patchedByNumber).not.toContain('MySQL 8');
+    expect(patchedByNumber).not.toContain('Bab lainnya tetap sama');
+    expect(patchedByNumber).toContain('## 4. Metrik Keberhasilan (KPI)\nWaktu transaksi rata-rata < 20 detik.');
+
+    // 2. Misnumbered single section output (`## 1. Arsitektur Sistem...`) still patches Section 3 safely, NOT Section 1!
+    const patchedMisnumbered = applyPartialPrdCorrection(
+      basePrd,
+      `## 1. Arsitektur Sistem & Tech Stack\nBackend dimigrasikan ke Go dan PostgreSQL 16.`,
+    );
+    expect(patchedMisnumbered).toContain(
+      '## 1. Ringkasan Eksekutif\nAplikasi kasir UMKM ritel dengan target aktivasi >= 75%.',
+    );
+    expect(patchedMisnumbered).toContain(
+      '## 3. Arsitektur Sistem & Tech Stack\nBackend dimigrasikan ke Go dan PostgreSQL 16.',
+    );
+
+    // 3. Sub-section-only patch (`### 2.2 ...`) updates ONLY 2.2 while keeping 2.1 and Sections 1, 3, 4 intact
+    const patchedSubSection = applyPartialPrdCorrection(
+      basePrd,
+      `### 2.2 Daftar User Stories\n- **US-01**: Kasir mencatat pembayaran tunai & QRIS dinamis.\n- **US-02**: Supervisor membatalkan transaksi salah input.`,
+    );
+    expect(patchedSubSection).toContain('### 2.1 Alur Kasir\n1. Kasir memindai produk.');
+    expect(patchedSubSection).toContain('QRIS dinamis');
+    expect(patchedSubSection).toContain('US-02');
+    expect(patchedSubSection).toContain('database MySQL 8.');
+  });
+});

@@ -1,0 +1,1652 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  Check,
+  Columns2,
+  Copy,
+  Download,
+  FileCode2,
+  FileJson,
+  FilePlus2,
+  FileText,
+  Files,
+  FolderOpen,
+  HardDriveDownload,
+  KeyRound,
+  ListTree,
+  Loader2,
+  Menu,
+  Moon,
+  PenSquare,
+  Printer,
+  Search,
+  Send,
+  Sparkles,
+  Square,
+  Sun,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { AI_PROVIDERS } from './config/aiProviders';
+import { AiGeneratorModal } from './components/AiGeneratorModal';
+import { AiRefineBar } from './components/AiRefineBar';
+import { AiSettingsModal } from './components/AiSettingsModal';
+import { PrdMarkdownPreview } from './components/PrdMarkdownPreview';
+import {
+  buildAvailableAiCandidates,
+  checkServerGeminiStatus,
+  generateAiCompletionStream,
+  hasAnyConfiguredProvider,
+  syncConfiguredProvidersModels,
+} from './services/aiClient';
+import {
+  buildDirectPromptPrdPrompts,
+  buildPrdGenerationPrompts,
+  buildPrdRefinePrompts,
+  type RefineMode,
+} from './services/prdPrompts';
+import {
+  appendVersionSnapshot,
+  extractTitleFromMarkdown,
+  loadActiveDocId,
+  loadAiSettings,
+  loadCachedModels,
+  loadDocuments,
+  loadThemePreference,
+  saveActiveDocId,
+  saveAiSettings,
+  saveCachedModels,
+  saveDocuments,
+  saveThemePreference,
+} from './services/storageService';
+import type {
+  AiModelOption,
+  AiProviderId,
+  AiSettings,
+  PrdDocument,
+  PrdVersionSnapshot,
+  PrdWizardInput,
+} from './types/prd';
+import {
+  exportPrdAsMarkdown,
+  exportPrdAsStandaloneHtml,
+  exportWorkspaceBackupJson,
+  extractTocHeadings,
+  parseWorkspaceBackupJson,
+} from './utils/markdownAndExport';
+import {
+  applyPartialPrdCorrection,
+  isPlaceholderOrEmptyContent,
+  normalizePrdMarkdown,
+} from './utils/prdNormalizer';
+
+type ViewMode = 'preview' | 'split' | 'editor';
+type LoadingMode = 'create' | 'refine';
+
+const LOADING_STEPS: Array<{ step: 1 | 2 | 3; label: string }> = [
+  { step: 1, label: 'Memahami Kebutuhan' },
+  { step: 2, label: 'Menyusun Spesifikasi' },
+  { step: 3, label: 'Merapikan Dokumen' },
+];
+
+const QUICK_EDITOR_SNIPPETS = [
+  {
+    label: '+ User Story',
+    snippet: `\n### User Story Baru\n- **Sebagai** [peran pengguna],\n- **Saya ingin** [fitur / tindakan],\n- **Sehingga** [manfaat / nilai bisnis].\n\n**Acceptance Criteria:**\n- **Given** [konteks awal]\n- **When** [aksi dilakukan]\n- **Then** [hasil terukur]\n`,
+  },
+  {
+    label: '+ Tabel KPI',
+    snippet: `\n| Metrik KPI | Baseline | Target MVP | Metode Pengukuran |\n| :--- | :--- | :--- | :--- |\n| Activation Rate | 0% | >= 65% | Analytics Event Tracking |\n`,
+  },
+  {
+    label: '+ Alur Bisnis',
+    snippet: `\n### Alur Bisnis & Validasi Sistem\n1. **Inisiasi Permintaan**: Pengguna mengisi parameter input pada layar aktif dan mengirimkan permintaan ke layanan aplikasi.\n2. **Validasi & Aturan Bisnis**: Sistem memeriksa kelengkapan data serta otorisasi akses pengguna:\n   - **Apabila Tidak Valid**: Sistem menghentikan transaksi dan menampilkan pesan koreksi spesifik pada kolom terkait.\n   - **Apabila Valid**: Sistem mencatat perubahan data ke database dan meneruskan status keberhasilan.\n3. **Penyelesaian & Konfirmasi**: Antarmuka memperbarui status terbaru dan menampilkan konfirmasi penyelesaian kepada pengguna.\n`,
+  },
+];
+
+export function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    loadThemePreference(),
+  );
+  const [documents, setDocuments] = useState<PrdDocument[]>(() =>
+    loadDocuments(),
+  );
+  const [activeDocId, setActiveDocId] = useState<string>(() => {
+    const initialDocs = loadDocuments();
+    return loadActiveDocId(initialDocs[0]?.id ?? '');
+  });
+  const [aiSettings, setAiSettings] = useState<AiSettings>(() =>
+    loadAiSettings(),
+  );
+  const [cachedModels, setCachedModels] = useState<
+    Partial<Record<AiProviderId, AiModelOption[]>>
+  >(() => loadCachedModels());
+
+  const [viewMode, setViewMode] = useState<ViewMode>('preview');
+  const [showOutline, setShowOutline] = useState<boolean>(true);
+  const [sidebarOpenMobile, setSidebarOpenMobile] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
+  const [showExportMenu, setShowExportMenu] = useState<boolean>(false);
+
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [isThinkingStream, setIsThinkingStream] = useState<boolean>(false);
+  const [loadingMode, setLoadingMode] = useState<LoadingMode>('create');
+  const [loadingPhase, setLoadingPhase] = useState<1 | 2 | 3>(1);
+  const [streamStatusLabel, setStreamStatusLabel] = useState<string>('');
+  const [serverGeminiReady, setServerGeminiReady] = useState<boolean>(false);
+  const [serverCheckDone, setServerCheckDone] = useState<boolean>(false);
+  const [isInitialBooting, setIsInitialBooting] = useState<boolean>(true);
+  const [isSyncingModelsBg, setIsSyncingModelsBg] = useState<boolean>(false);
+  const [quickPrompt, setQuickPrompt] = useState<string>('');
+  const [bannerMessage, setBannerMessage] = useState<{
+    type: 'info' | 'error';
+    text: string;
+  } | null>(null);
+  const [copiedMd, setCopiedMd] = useState<boolean>(false);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bootTimestampRef = useRef<number>(
+    typeof performance !== 'undefined' ? performance.now() : 0,
+  );
+
+  // Apply dark mode class & colorScheme on root <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+      root.style.colorScheme = 'dark';
+    } else {
+      root.classList.remove('dark');
+      root.style.colorScheme = 'light';
+    }
+    saveThemePreference(theme);
+  }, [theme]);
+
+  // Hard ceiling (350ms) so initial loading screen never blocks workspace even if backend check is slow
+  useEffect(() => {
+    const maxCapTimer = window.setTimeout(() => {
+      setIsInitialBooting(false);
+    }, 350);
+    return () => window.clearTimeout(maxCapTimer);
+  }, []);
+
+  // Dismiss initial loading screen smoothly once server check resolves (minimum 180ms frame to prevent flicker)
+  useEffect(() => {
+    if (!serverCheckDone) return;
+    const elapsed =
+      (typeof performance !== 'undefined' ? performance.now() : 180) -
+      bootTimestampRef.current;
+    const remainingMs = Math.max(0, 180 - elapsed);
+    const timer = window.setTimeout(() => {
+      setIsInitialBooting(false);
+    }, remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [serverCheckDone]);
+
+  // Persist documents to localStorage
+  useEffect(() => {
+    saveDocuments(documents);
+  }, [documents]);
+
+  // Persist activeDocId
+  useEffect(() => {
+    if (activeDocId) {
+      saveActiveDocId(activeDocId);
+    }
+  }, [activeDocId]);
+
+  // Persist AI settings
+  useEffect(() => {
+    saveAiSettings(aiSettings);
+  }, [aiSettings]);
+
+  // Check if server .env has GEMINI_API_KEY configured via @google/genai
+  useEffect(() => {
+    let active = true;
+    checkServerGeminiStatus()
+      .then((ready) => {
+        if (!active) return;
+        setServerGeminiReady(ready);
+        if (ready) {
+          setAiSettings((prev) => {
+            const hasAnyBrowserKey = Object.values(prev.apiKeys).some((k) =>
+              Boolean(k?.trim()),
+            );
+            if (!hasAnyBrowserKey && prev.activeProvider !== 'gemini') {
+              return {
+                ...prev,
+                activeProvider: 'gemini',
+              };
+            }
+            return prev;
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setServerCheckDone(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Automatically fetch live available models for all configured providers on startup & when keys/endpoints change
+  const apiKeysSignature = JSON.stringify(aiSettings.apiKeys);
+  useEffect(() => {
+    if (!serverCheckDone) return;
+    if (!hasAnyConfiguredProvider(aiSettings, serverGeminiReady)) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsSyncingModelsBg(true);
+      try {
+        const discovered = await syncConfiguredProvidersModels({
+          settings: aiSettings,
+          serverGeminiReady,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        const entries = Object.entries(discovered) as Array<
+          [AiProviderId, AiModelOption[]]
+        >;
+        if (entries.length === 0) return;
+
+        setCachedModels((prev) => {
+          const next = { ...prev };
+          for (const [provId, list] of entries) {
+            next[provId] = list;
+          }
+          saveCachedModels(next);
+          return next;
+        });
+
+        setAiSettings((prev) => {
+          let changed = false;
+          const nextSelected = { ...prev.selectedModels };
+          for (const [provId, list] of entries) {
+            const currModel = nextSelected[provId]?.trim();
+            if (!currModel || !list.some((m) => m.id === currModel)) {
+              if (list[0]?.id) {
+                nextSelected[provId] = list[0].id;
+                changed = true;
+              }
+            }
+          }
+          return changed ? { ...prev, selectedModels: nextSelected } : prev;
+        });
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSyncingModelsBg(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    serverCheckDone,
+    serverGeminiReady,
+    apiKeysSignature,
+    aiSettings.customBaseUrl,
+    aiSettings.useLocalProxy,
+  ]);
+
+  const activeDoc = useMemo(
+    () => documents.find((d) => d.id === activeDocId) ?? documents[0] ?? null,
+    [documents, activeDocId],
+  );
+
+  const filteredDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) ||
+        d.content.toLowerCase().includes(q),
+    );
+  }, [documents, searchQuery]);
+
+  const tocHeadings = useMemo(
+    () => extractTocHeadings(activeDoc?.content ?? ''),
+    [activeDoc?.content],
+  );
+
+  const wordStats = useMemo(() => {
+    const text = activeDoc?.content ?? '';
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    const readMinutes = Math.max(1, Math.ceil(words / 200));
+    return { words, readMinutes };
+  }, [activeDoc?.content]);
+
+  const activeProviderConfig = AI_PROVIDERS[aiSettings.activeProvider];
+  const activeModelId = aiSettings.selectedModels[aiSettings.activeProvider];
+  const availableCandidates = useMemo(
+    () =>
+      buildAvailableAiCandidates(aiSettings, {
+        serverGeminiReady,
+        cachedModels,
+      }),
+    [aiSettings, serverGeminiReady, cachedModels],
+  );
+  const hasActiveApiKey = useMemo(
+    () => hasAnyConfiguredProvider(aiSettings, serverGeminiReady),
+    [aiSettings, serverGeminiReady],
+  );
+
+  const updateDocumentById = (
+    docId: string,
+    updater: (doc: PrdDocument) => PrdDocument,
+  ) => {
+    setDocuments((prev) =>
+      prev.map((doc) => (doc.id === docId ? updater(doc) : doc)),
+    );
+  };
+
+  const handleCreateBlankPrd = () => {
+    const now = new Date().toISOString();
+    const newDoc: PrdDocument = {
+      id: `prd-${Date.now()}`,
+      title: 'Dokumen Tanpa Judul',
+      summary: '',
+      status: 'draft',
+      createdAt: now,
+      updatedAt: now,
+      history: [],
+      content: '',
+    };
+    setDocuments((prev) => [newDoc, ...prev]);
+    setActiveDocId(newDoc.id);
+    setViewMode('split');
+    setSidebarOpenMobile(false);
+  };
+
+  const handleDuplicateDoc = (doc: PrdDocument) => {
+    const now = new Date().toISOString();
+    const copy: PrdDocument = {
+      ...doc,
+      id: `prd-${Date.now()}`,
+      title: `${doc.title} (Salinan)`,
+      createdAt: now,
+      updatedAt: now,
+      history: [],
+    };
+    setDocuments((prev) => [copy, ...prev]);
+    setActiveDocId(copy.id);
+    setBannerMessage({
+      type: 'info',
+      text: `Dokumen "${doc.title}" berhasil diduplikasi.`,
+    });
+  };
+
+  const handleDeleteDoc = (doc: PrdDocument) => {
+    const confirmed = window.confirm(
+      `Hapus dokumen "${doc.title}" dari penyimpanan browser?`,
+    );
+    if (!confirmed) return;
+
+    const remaining = documents.filter((d) => d.id !== doc.id);
+    if (remaining.length === 0) {
+      const now = new Date().toISOString();
+      const emptyFallback: PrdDocument = {
+        id: `prd-${Date.now()}`,
+        title: 'Dokumen Tanpa Judul',
+        summary: '',
+        status: 'draft',
+        createdAt: now,
+        updatedAt: now,
+        history: [],
+        content: '',
+      };
+      setDocuments([emptyFallback]);
+      setActiveDocId(emptyFallback.id);
+    } else {
+      setDocuments(remaining);
+      if (activeDocId === doc.id) {
+        setActiveDocId(remaining[0].id);
+      }
+    }
+  };
+
+  const handleStopGeneration = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setIsGenerating(false);
+    setIsThinkingStream(false);
+    setLoadingPhase(1);
+    setStreamStatusLabel('');
+    setBannerMessage({
+      type: 'info',
+      text: 'Proses penyusunan dokumen telah dibatalkan.',
+    });
+  };
+
+  const runNewPrdStream = async (params: {
+    initialTitle: string;
+    summary: string;
+    systemPrompt: string;
+    userPrompt: string;
+    reuseDocId?: string;
+  }) => {
+    const { initialTitle, summary, systemPrompt, userPrompt, reuseDocId } =
+      params;
+    setIsWizardOpen(false);
+    setShowExportMenu(false);
+    setSidebarOpenMobile(false);
+    setBannerMessage(null);
+
+    const shouldReuseActive =
+      reuseDocId ||
+      (activeDoc && isPlaceholderOrEmptyContent(activeDoc.content)
+        ? activeDoc.id
+        : undefined);
+    const targetDocId = shouldReuseActive ?? `prd-${Date.now()}`;
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setLoadingMode('create');
+    setLoadingPhase(1);
+    setIsGenerating(true);
+    setStreamStatusLabel(
+      'Sedang mempelajari ide produk Anda dan menyiapkan kerangka dokumen...',
+    );
+
+    try {
+      const result = await generateAiCompletionStream({
+        settings: aiSettings,
+        serverGeminiReady,
+        cachedModels,
+        onModelsDiscovered: handleUpdateCachedModels,
+        systemPrompt,
+        userPrompt,
+        callbacks: {
+          signal: controller.signal,
+          onStatus: (statusMsg) => setStreamStatusLabel(statusMsg),
+          onUpdate: ({ cleanContent, isThinking }) => {
+            setIsThinkingStream(isThinking);
+            if (cleanContent.length >= 2200) {
+              setLoadingPhase(3);
+              setStreamStatusLabel(
+                'Sedang melengkapi kriteria pengujian, indikator keberhasilan, dan merapikan format akhir dokumen...',
+              );
+            } else if (cleanContent.length > 0) {
+              setLoadingPhase(2);
+              setStreamStatusLabel(
+                'Sedang merumuskan alur pengguna, arsitektur sistem, serta rincian User Stories...',
+              );
+            } else if (isThinking) {
+              setLoadingPhase(1);
+              setStreamStatusLabel(
+                'Sedang menganalisis permasalahan utama, kebutuhan pengguna, serta rancangan solusi produk...',
+              );
+            }
+          },
+        },
+      });
+
+      const finalNormalized = normalizePrdMarkdown(result.cleanContent);
+      const resolvedTitle = extractTitleFromMarkdown(
+        finalNormalized,
+        initialTitle,
+      );
+      const finishedAt = new Date().toISOString();
+
+      if (shouldReuseActive) {
+        updateDocumentById(targetDocId, (curr) => ({
+          ...curr,
+          title: resolvedTitle,
+          summary,
+          content: finalNormalized,
+          reasoningLog: result.reasoningContent,
+          providerUsed: result.providerName,
+          modelUsed: result.modelId,
+          updatedAt: finishedAt,
+        }));
+      } else {
+        const newDoc: PrdDocument = {
+          id: targetDocId,
+          title: resolvedTitle,
+          summary,
+          status: 'draft',
+          content: finalNormalized,
+          createdAt: finishedAt,
+          updatedAt: finishedAt,
+          providerUsed: result.providerName,
+          modelUsed: result.modelId,
+          reasoningLog: result.reasoningContent,
+          history: [],
+        };
+        setDocuments((prev) => [newDoc, ...prev]);
+      }
+
+      setActiveDocId(targetDocId);
+      setViewMode('preview');
+
+      setBannerMessage({
+        type: 'info',
+        text: 'Dokumen kebutuhan produk berhasil disusun dan telah tersimpan secara otomatis.',
+      });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat memanggil AI Cloud.';
+      setBannerMessage({
+        type: 'error',
+        text: message,
+      });
+    } finally {
+      setIsGenerating(false);
+      setIsThinkingStream(false);
+      setLoadingPhase(1);
+      setStreamStatusLabel('');
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleWizardGenerate = async (input: PrdWizardInput) => {
+    const { systemPrompt, userPrompt } = buildPrdGenerationPrompts(input);
+    await runNewPrdStream({
+      initialTitle: `${input.productName.trim()}`,
+      summary: input.problemAndIdea.trim().slice(0, 140),
+      systemPrompt,
+      userPrompt,
+    });
+  };
+
+  const handleQuickPromptSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickPrompt.trim();
+    if (!trimmed || isGenerating) return;
+    if (!hasActiveApiKey) {
+      setIsSettingsOpen(true);
+      setBannerMessage({
+        type: 'error',
+        text: 'Belum ada AI yang tersedia. Tambahkan minimal 1 API Key gratis terlebih dahulu.',
+      });
+      return;
+    }
+    setQuickPrompt('');
+    const { systemPrompt, userPrompt } = buildDirectPromptPrdPrompts(trimmed);
+    await runNewPrdStream({
+      initialTitle: `${trimmed.slice(0, 55)}${trimmed.length > 55 ? '...' : ''}`,
+      summary: trimmed.slice(0, 140),
+      systemPrompt,
+      userPrompt,
+    });
+  };
+
+  const handleRunRefine = async (
+    instruction: string,
+    mode: RefineMode,
+    actionLabel: string,
+  ) => {
+    if (!activeDoc) return;
+    if (!hasActiveApiKey) {
+      setIsSettingsOpen(true);
+      setBannerMessage({
+        type: 'error',
+        text: 'Belum ada AI yang tersedia. Tambahkan minimal 1 API Key gratis terlebih dahulu.',
+      });
+      return;
+    }
+
+    // Jika dokumen aktif masih kosong / hanya sisa placeholder, langsung buat PRD utuh (jangan di-append ke stub kosong)
+    if (isPlaceholderOrEmptyContent(activeDoc.content)) {
+      const { systemPrompt, userPrompt } =
+        buildDirectPromptPrdPrompts(instruction);
+      await runNewPrdStream({
+        initialTitle: `${instruction.trim().slice(0, 55)}`,
+        summary: instruction.trim().slice(0, 140),
+        systemPrompt,
+        userPrompt,
+        reuseDocId: activeDoc.id,
+      });
+      return;
+    }
+
+    setShowExportMenu(false);
+    setBannerMessage(null);
+    const docSnapshotTarget = activeDoc;
+    const targetDocId = docSnapshotTarget.id;
+    const baseContent = normalizePrdMarkdown(docSnapshotTarget.content);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setLoadingMode('refine');
+    setLoadingPhase(1);
+    setIsGenerating(true);
+    setStreamStatusLabel(
+      mode === 'append'
+        ? 'Sedang membaca konteks dokumen saat ini untuk menyiapkan bagian tambahan...'
+        : mode === 'correct'
+          ? 'Sedang membaca konteks dokumen untuk mengoreksi bagian yang Anda tuju...'
+          : 'Sedang membaca konteks dokumen saat ini untuk menyiapkan pembaruan menyeluruh...',
+    );
+
+    const { systemPrompt, userPrompt } = buildPrdRefinePrompts({
+      currentContent: baseContent,
+      instruction,
+      mode,
+    });
+
+    const mergeAndNormalizeRefined = (
+      incomingChunk: string,
+      isStreaming: boolean,
+    ): string => {
+      if (mode === 'append') {
+        // Demote accidental duplicate H1 in appended section to H2 so numbering stays unified
+        const safeAppend = incomingChunk.replace(/^#\s+/gm, '## ');
+        return normalizePrdMarkdown(
+          `${baseContent.trimEnd()}\n\n${safeAppend}`,
+          { isStreaming },
+        );
+      }
+      if (mode === 'correct') {
+        return applyPartialPrdCorrection(baseContent, incomingChunk, {
+          isStreaming,
+        });
+      }
+      return normalizePrdMarkdown(incomingChunk, { isStreaming });
+    };
+
+    try {
+      const result = await generateAiCompletionStream({
+        settings: aiSettings,
+        serverGeminiReady,
+        cachedModels,
+        onModelsDiscovered: handleUpdateCachedModels,
+        systemPrompt,
+        userPrompt,
+        callbacks: {
+          signal: controller.signal,
+          onStatus: (statusMsg) => setStreamStatusLabel(statusMsg),
+          onUpdate: ({ cleanContent, isThinking }) => {
+            setIsThinkingStream(isThinking);
+            if (cleanContent.length >= 1200) {
+              setLoadingPhase(3);
+              setStreamStatusLabel(
+                'Sedang merapikan penomoran bab, tabel, dan struktur akhir dokumen...',
+              );
+            } else if (cleanContent.length > 0) {
+              setLoadingPhase(2);
+              setStreamStatusLabel(
+                'Sedang menulis dan menyelaraskan bagian dokumen sesuai instruksi Anda...',
+              );
+            } else if (isThinking) {
+              setLoadingPhase(1);
+              setStreamStatusLabel(
+                'Sedang menganalisis keterkaitan antar-bagian agar spesifikasi tambahan tetap selaras...',
+              );
+            }
+          },
+        },
+      });
+
+      const finalMerged = mergeAndNormalizeRefined(result.cleanContent, false);
+      const updatedHistory = appendVersionSnapshot(
+        docSnapshotTarget,
+        `Sebelum: ${actionLabel}`,
+      );
+
+      updateDocumentById(targetDocId, (curr) => ({
+        ...curr,
+        content: finalMerged,
+        title: extractTitleFromMarkdown(finalMerged, curr.title),
+        history: updatedHistory,
+        reasoningLog: result.reasoningContent,
+        providerUsed: result.providerName,
+        modelUsed: result.modelId,
+        updatedAt: new Date().toISOString(),
+      }));
+
+      setBannerMessage({
+        type: 'info',
+        text:
+          mode === 'correct'
+            ? 'Bagian dokumen yang dituju berhasil dikoreksi tanpa mengubah bagian lainnya.'
+            : 'Pembaruan dokumen berhasil diterapkan dan telah tersimpan secara otomatis.',
+      });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setBannerMessage({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'Gagal menjalankan revisi AI.',
+      });
+    } finally {
+      setIsGenerating(false);
+      setIsThinkingStream(false);
+      setLoadingPhase(1);
+      setStreamStatusLabel('');
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleRestoreVersion = (snapshot: PrdVersionSnapshot) => {
+    if (!activeDoc) return;
+    const historyWithCurrent = appendVersionSnapshot(
+      activeDoc,
+      'Sebelum pemulihan versi',
+    );
+    const cleanSnapshotContent = normalizePrdMarkdown(snapshot.content);
+    updateDocumentById(activeDoc.id, (curr) => ({
+      ...curr,
+      content: cleanSnapshotContent,
+      title: extractTitleFromMarkdown(cleanSnapshotContent, curr.title),
+      history: historyWithCurrent.filter((h) => h.id !== snapshot.id),
+      updatedAt: new Date().toISOString(),
+    }));
+    setBannerMessage({
+      type: 'info',
+      text: `Dokumen dipulihkan ke snapshot "${snapshot.label}".`,
+    });
+  };
+
+  const handleCopyMarkdown = async () => {
+    if (!activeDoc) return;
+    try {
+      await navigator.clipboard.writeText(activeDoc.content);
+      setCopiedMd(true);
+      setTimeout(() => setCopiedMd(false), 2000);
+      setShowExportMenu(false);
+    } catch {
+      setBannerMessage({
+        type: 'error',
+        text: 'Gagal menyalin ke clipboard browser.',
+      });
+    }
+  };
+
+  const handlePrintPdf = () => {
+    setShowExportMenu(false);
+    if (viewMode === 'editor') {
+      setViewMode('preview');
+      setTimeout(() => window.print(), 250);
+    } else {
+      window.print();
+    }
+  };
+
+  const handleImportBackupFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const importedDocs = parseWorkspaceBackupJson(text);
+      setDocuments((prev) => {
+        const existingIds = new Set(prev.map((d) => d.id));
+        const merged = [...prev];
+        for (const doc of importedDocs) {
+          if (existingIds.has(doc.id)) {
+            const idx = merged.findIndex((m) => m.id === doc.id);
+            if (idx !== -1) merged[idx] = doc;
+          } else {
+            merged.unshift(doc);
+          }
+        }
+        return merged;
+      });
+      if (importedDocs[0]) {
+        setActiveDocId(importedDocs[0].id);
+      }
+      setBannerMessage({
+        type: 'info',
+        text: `Berhasil mengimpor ${importedDocs.length} dokumen PRD ke LocalStorage.`,
+      });
+    } catch (err) {
+      setBannerMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal membaca file backup JSON.',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleUpdateCachedModels = (
+    providerId: AiProviderId,
+    models: AiModelOption[],
+  ) => {
+    setCachedModels((prev) => {
+      const next = { ...prev, [providerId]: models };
+      saveCachedModels(next);
+      return next;
+    });
+  };
+
+  if (isInitialBooting) {
+    return (
+      <div
+        role='status'
+        aria-live='polite'
+        aria-busy='true'
+        className='min-h-screen flex items-center justify-center p-6 bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100'
+      >
+        <div className='w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-7 py-8 shadow-2xs flex flex-col items-center text-center'>
+          <div className='relative w-14 h-14 flex items-center justify-center mb-4'>
+            <span
+              aria-hidden='true'
+              className='absolute inset-0 rounded-2xl border-[2.5px] border-teal-700/20 dark:border-teal-400/20 border-t-teal-700 dark:border-t-teal-400 animate-spin motion-reduce:animate-none'
+            />
+            <div className='w-10 h-10 rounded-xl bg-teal-700 dark:bg-teal-500 flex items-center justify-center text-white dark:text-slate-950'>
+              <FileText className='w-5 h-5' aria-hidden='true' />
+            </div>
+          </div>
+          <p className='text-[15px] font-bold tracking-tight text-slate-900 dark:text-slate-100'>
+            Memuat PRD Studio AI...
+          </p>
+          <p className='text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed'>
+            Menyiapkan ruang kerja &amp; dokumen tersimpan...
+          </p>
+          <div
+            aria-hidden='true'
+            className='w-full mt-5 space-y-2 animate-pulse motion-reduce:animate-none'
+          >
+            <div className='h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800' />
+            <div className='h-1.5 w-2/3 mx-auto rounded-full bg-slate-200 dark:bg-slate-800' />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className='min-h-screen flex flex-col bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100'>
+      {/* Top Navbar */}
+      <header className='no-print sticky top-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-3'>
+        <div className='flex items-center gap-3'>
+          <button
+            type='button'
+            onClick={() => setSidebarOpenMobile((prev) => !prev)}
+            aria-label='Buka daftar dokumen PRD'
+            className='cursor-pointer lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          >
+            <Menu className='w-5 h-5' aria-hidden='true' />
+          </button>
+
+          <div className='flex items-center gap-2.5'>
+            <div className='w-9 h-9 rounded-xl bg-teal-700 dark:bg-teal-500 flex items-center justify-center text-white dark:text-slate-950 font-bold'>
+              <FileText className='w-5 h-5' aria-hidden='true' />
+            </div>
+            <div>
+              <div className='flex items-center gap-2'>
+                <span className='font-bold text-sm sm:text-base tracking-tight'>
+                  PRD Studio AI
+                </span>
+                <span className='hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-300'>
+                  Cloud Free AI
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Controls */}
+        <div className='flex items-center gap-2'>
+          {/* Active AI Provider Pill */}
+          <button
+            type='button'
+            onClick={() => setIsSettingsOpen(true)}
+            className={`cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+              hasActiveApiKey
+                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
+                : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+            }`}
+          >
+            {aiSettings.autoRoute && hasActiveApiKey ? (
+              <Sparkles className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+            ) : (
+              <KeyRound className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+            )}
+            <span className='hidden sm:inline truncate max-w-[215px]'>
+              {aiSettings.autoRoute && hasActiveApiKey
+                ? availableCandidates.length > 0
+                  ? `AI Otomatis`
+                  : isSyncingModelsBg
+                    ? 'AI Otomatis (Memuat model...)'
+                    : 'AI Otomatis (Siap)'
+                : `${activeProviderConfig.shortName}: ${(activeModelId || availableCandidates[0]?.modelId || 'Pilih Model').split('/').pop()}`}
+            </span>
+            <span className='sm:hidden'>
+              {aiSettings.autoRoute && hasActiveApiKey
+                ? 'AI Otomatis'
+                : 'Pengaturan AI'}
+            </span>
+          </button>
+
+          {/* Primary CTA: Generate PRD with AI */}
+          <button
+            type='button'
+            onClick={() => setIsWizardOpen(true)}
+            disabled={isGenerating}
+            className='cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+          >
+            <Wand2 className='w-4 h-4 shrink-0' aria-hidden='true' />
+            <span className='hidden sm:inline'>Buat PRD Baru (AI)</span>
+            <span className='sm:hidden'>Buat AI</span>
+          </button>
+
+          {/* Export Dropdown */}
+          <div className='relative'>
+            <button
+              type='button'
+              disabled={isGenerating}
+              onClick={() => setShowExportMenu((prev) => !prev)}
+              aria-expanded={showExportMenu}
+              aria-label='Menu Ekspor Dokumen PRD'
+              className='cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            >
+              <Download className='w-4 h-4' aria-hidden='true' />
+              <span className='hidden md:inline'>Ekspor</span>
+            </button>
+
+            {showExportMenu && activeDoc && (
+              <div className='absolute right-0 mt-2 w-60 z-40 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-xl space-y-0.5'>
+                <button
+                  type='button'
+                  onClick={() => {
+                    exportPrdAsMarkdown(activeDoc);
+                    setShowExportMenu(false);
+                  }}
+                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                >
+                  <FileText
+                    className='w-4 h-4 text-teal-700 dark:text-teal-400'
+                    aria-hidden='true'
+                  />
+                  <span>Unduh Markdown (.md)</span>
+                </button>
+
+                <button
+                  type='button'
+                  onClick={() => {
+                    exportPrdAsStandaloneHtml(activeDoc);
+                    setShowExportMenu(false);
+                  }}
+                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                >
+                  <FileCode2
+                    className='w-4 h-4 text-teal-700 dark:text-teal-400'
+                    aria-hidden='true'
+                  />
+                  <span>Unduh HTML Mandiri (.html)</span>
+                </button>
+
+                <button
+                  type='button'
+                  onClick={handlePrintPdf}
+                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                >
+                  <Printer
+                    className='w-4 h-4 text-teal-700 dark:text-teal-400'
+                    aria-hidden='true'
+                  />
+                  <span>Cetak / Simpan PDF</span>
+                </button>
+
+                <button
+                  type='button'
+                  onClick={handleCopyMarkdown}
+                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                >
+                  {copiedMd ? (
+                    <Check
+                      className='w-4 h-4 text-teal-600'
+                      aria-hidden='true'
+                    />
+                  ) : (
+                    <Copy
+                      className='w-4 h-4 text-teal-700 dark:text-teal-400'
+                      aria-hidden='true'
+                    />
+                  )}
+                  <span>{copiedMd ? 'Tersalin!' : 'Salin Teks Markdown'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Theme Toggle */}
+          <button
+            type='button'
+            onClick={() =>
+              setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+            }
+            aria-label={
+              theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'
+            }
+            className='cursor-pointer p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+          >
+            {theme === 'dark' ? (
+              <Sun className='w-4 h-4' aria-hidden='true' />
+            ) : (
+              <Moon className='w-4 h-4' aria-hidden='true' />
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Workspace Body */}
+      <div className='flex-1 flex relative'>
+        {/* Mobile Backdrop */}
+        {sidebarOpenMobile && (
+          <div
+            onClick={() => setSidebarOpenMobile(false)}
+            className='no-print fixed inset-0 z-30 bg-slate-950/50 lg:hidden'
+          />
+        )}
+
+        {/* Left Sidebar: LocalStorage PRD Library */}
+        <aside
+          aria-label='Daftar Dokumen PRD Tersimpan'
+          className={`no-print fixed lg:sticky top-16 left-0 z-40 lg:z-10 h-[calc(100vh-4rem)] w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform duration-200 ${
+            sidebarOpenMobile
+              ? 'translate-x-0'
+              : '-translate-x-full lg:translate-x-0'
+          }`}
+        >
+          <div className='p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5'>
+            <div className='flex items-center justify-between'>
+              <span className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5'>
+                <FolderOpen
+                  className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400'
+                  aria-hidden='true'
+                />
+                <span>Dokumen PRD ({documents.length})</span>
+              </span>
+              <button
+                type='button'
+                disabled={isGenerating}
+                onClick={handleCreateBlankPrd}
+                className='cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 disabled:opacity-50 transition-colors'
+              >
+                <FilePlus2 className='w-3.5 h-3.5' aria-hidden='true' />
+                <span>Kosong</span>
+              </button>
+            </div>
+
+            {/* Search */}
+            <div className='relative'>
+              <Search
+                className='w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400'
+                aria-hidden='true'
+              />
+              <input
+                type='search'
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder='Cari dokumen PRD...'
+                aria-label='Cari dokumen PRD'
+                className='w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
+              />
+            </div>
+          </div>
+
+          {/* Document List */}
+          <div className='flex-1 overflow-y-auto p-2.5 space-y-1.5'>
+            {filteredDocs.map((doc) => {
+              const isSelected = activeDoc?.id === doc.id;
+              return (
+                <div
+                  key={doc.id}
+                  className={`group rounded-xl border p-2.5 transition-colors ${
+                    isSelected
+                      ? 'border-teal-700/70 dark:border-teal-500/70 bg-teal-50/70 dark:bg-teal-950/40'
+                      : 'border-transparent hover:border-slate-200 dark:hover:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                  }`}
+                >
+                  <button
+                    type='button'
+                    disabled={isGenerating}
+                    onClick={() => {
+                      setActiveDocId(doc.id);
+                      setSidebarOpenMobile(false);
+                    }}
+                    className='cursor-pointer w-full text-left disabled:opacity-60 focus-visible:outline-none'
+                  >
+                    <p className='text-xs font-bold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug'>
+                      {doc.title}
+                    </p>
+                    <div className='flex items-center justify-end gap-1.5 mt-2'>
+                      <span className='text-[10px] text-slate-500 dark:text-slate-400'>
+                        {new Date(doc.updatedAt).toLocaleDateString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                        })}
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Quick Actions on Hover/Active */}
+                  <div className='flex items-center justify-end gap-1 mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60 opacity-85 group-hover:opacity-100'>
+                    <button
+                      type='button'
+                      disabled={isGenerating}
+                      onClick={() => handleDuplicateDoc(doc)}
+                      aria-label={`Duplikasi ${doc.title}`}
+                      className='cursor-pointer p-1 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700 disabled:opacity-50'
+                    >
+                      <Files className='w-3.5 h-3.5' aria-hidden='true' />
+                    </button>
+                    <button
+                      type='button'
+                      disabled={isGenerating}
+                      onClick={() => handleDeleteDoc(doc)}
+                      aria-label={`Hapus ${doc.title}`}
+                      className='cursor-pointer p-1 rounded-md text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50'
+                    >
+                      <Trash2 className='w-3.5 h-3.5' aria-hidden='true' />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* LocalStorage Backup & Restore Footer */}
+          <div className='p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2'>
+            <div className='flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400'>
+              <span className='inline-flex items-center gap-1 font-medium'>
+                <HardDriveDownload
+                  className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400'
+                  aria-hidden='true'
+                />
+                <span>Tersimpan di LocalStorage</span>
+              </span>
+            </div>
+            <div className='grid grid-cols-2 gap-1.5'>
+              <button
+                type='button'
+                onClick={() => exportWorkspaceBackupJson(documents)}
+                className='cursor-pointer inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors'
+              >
+                <FileJson className='w-3.5 h-3.5' aria-hidden='true' />
+                <span>Backup JSON</span>
+              </button>
+              <button
+                type='button'
+                onClick={() => fileInputRef.current?.click()}
+                className='cursor-pointer inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors'
+              >
+                <Upload className='w-3.5 h-3.5' aria-hidden='true' />
+                <span>Impor JSON</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type='file'
+                accept='application/json,.json'
+                onChange={handleImportBackupFile}
+                className='hidden'
+              />
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Workspace Content */}
+        <main className='flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-[1440px] mx-auto w-full space-y-4'>
+          {/* Instant Prompt-to-PRD Bar (Zero AI Selection Needed) */}
+          <form
+            onSubmit={handleQuickPromptSubmit}
+            aria-label='Buat PRD Instan dari Prompt'
+            className='no-print rounded-2xl border border-teal-200 dark:border-teal-900/70 bg-white dark:bg-slate-900 p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5'
+          >
+            <div className='flex-1 flex items-center gap-2.5'>
+              <Sparkles
+                className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400 hidden sm:block ml-1'
+                aria-hidden='true'
+              />
+              <label htmlFor='quick-prd-prompt' className='sr-only'>
+                Ketik prompt untuk langsung membuat PRD dengan AI yang tersedia
+              </label>
+              <input
+                id='quick-prd-prompt'
+                type='text'
+                value={quickPrompt}
+                onChange={(e) => setQuickPrompt(e.target.value)}
+                disabled={isGenerating}
+                placeholder='Ketik ide aplikasi di sini untuk langsung membuat PRD (otomatis memakai AI yang tersedia)...'
+                className='w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+              />
+            </div>
+            <div className='flex items-center gap-2 shrink-0'>
+              <button
+                type='submit'
+                disabled={isGenerating || !quickPrompt.trim()}
+                className='cursor-pointer flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+              >
+                <Send className='w-3.5 h-3.5' aria-hidden='true' />
+                <span>Buat PRD Instan</span>
+              </button>
+              <button
+                type='button'
+                onClick={() => setIsWizardOpen(true)}
+                disabled={isGenerating}
+                className='cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors'
+              >
+                <Wand2 className='w-3.5 h-3.5' aria-hidden='true' />
+                <span>Form Detail</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Status / Alert Banner */}
+          {bannerMessage && (
+            <div
+              role={bannerMessage.type === 'error' ? 'alert' : 'status'}
+              className={`no-print flex items-start justify-between gap-3 p-3.5 rounded-xl border text-xs font-medium ${
+                bannerMessage.type === 'error'
+                  ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200'
+                  : 'bg-teal-50 dark:bg-teal-950/40 border-teal-300 dark:border-teal-800 text-teal-950 dark:text-teal-200'
+              }`}
+            >
+              <div className='flex items-start gap-2'>
+                {bannerMessage.type === 'error' ? (
+                  <AlertCircle
+                    className='w-4 h-4 shrink-0 mt-0.5'
+                    aria-hidden='true'
+                  />
+                ) : (
+                  <Sparkles
+                    className='w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400'
+                    aria-hidden='true'
+                  />
+                )}
+                <span>{bannerMessage.text}</span>
+              </div>
+              <button
+                type='button'
+                onClick={() => setBannerMessage(null)}
+                aria-label='Tutup pesan notifikasi'
+                className='cursor-pointer p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10'
+              >
+                <X className='w-4 h-4' aria-hidden='true' />
+              </button>
+            </div>
+          )}
+
+          {isGenerating ? (
+            <section
+              role='status'
+              aria-live='polite'
+              aria-busy='true'
+              className='no-print rounded-2xl border border-teal-200/80 dark:border-teal-900/70 bg-white dark:bg-slate-900 p-6 sm:p-10 lg:p-12 shadow-2xs'
+            >
+              <div className='max-w-xl mx-auto flex flex-col items-center text-center space-y-5'>
+                <div className='relative flex items-center justify-center w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/70 border border-teal-200 dark:border-teal-800/80 text-teal-700 dark:text-teal-300'>
+                  <Loader2
+                    className='w-7 h-7 animate-spin motion-reduce:animate-none'
+                    aria-hidden='true'
+                  />
+                </div>
+
+                <div className='space-y-2'>
+                  <h2 className='text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100'>
+                    {loadingMode === 'refine'
+                      ? 'Sedang Memperbarui Dokumen Anda'
+                      : 'Sedang Menyusun Dokumen Kebutuhan Produk'}
+                  </h2>
+                  <p className='text-xs sm:text-sm font-medium text-teal-800 dark:text-teal-300 leading-relaxed'>
+                    {streamStatusLabel ||
+                      'Sedang mempelajari kebutuhan produk dan menyiapkan kerangka dokumen...'}
+                  </p>
+                  <p className='text-xs text-slate-500 dark:text-slate-400 leading-relaxed'>
+                    {loadingMode === 'refine'
+                      ? 'Mohon tunggu sejenak. Hasil pembaruan dokumen akan langsung ditampilkan segera setelah proses selesai.'
+                      : 'Mohon tunggu sejenak. Dokumen utuh yang telah tertata rapi akan langsung ditampilkan segera setelah proses penyusunan selesai.'}
+                  </p>
+                </div>
+
+                {/* Step Progress Indicators */}
+                <div className='w-full pt-1 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs'>
+                  {LOADING_STEPS.map(({ step, label }) => {
+                    const isCompleted = loadingPhase > step;
+                    const isCurrent = loadingPhase === step;
+                    return (
+                      <div
+                        key={step}
+                        className={`flex items-center justify-center gap-2 px-3 py-2 rounded-xl border font-semibold transition-colors ${
+                          isCurrent
+                            ? 'border-teal-400 dark:border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200'
+                            : isCompleted
+                              ? 'border-teal-200 dark:border-teal-900 bg-teal-50/40 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {isCompleted ? (
+                          <Check
+                            className='w-3.5 h-3.5 shrink-0'
+                            aria-hidden='true'
+                          />
+                        ) : isCurrent ? (
+                          <Loader2
+                            className='w-3.5 h-3.5 shrink-0 animate-spin motion-reduce:animate-none'
+                            aria-hidden='true'
+                          />
+                        ) : (
+                          <span
+                            className='w-4 h-4 rounded-full border border-current inline-flex items-center justify-center text-[10px]'
+                            aria-hidden='true'
+                          >
+                            {step}
+                          </span>
+                        )}
+                        <span>{label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Document Skeleton Preview */}
+                <div
+                  aria-hidden='true'
+                  className='w-full pt-3 space-y-3 rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/50 p-4 text-left animate-pulse motion-reduce:animate-none'
+                >
+                  <div className='h-4 w-3/5 rounded-md bg-slate-200 dark:bg-slate-800' />
+                  <div className='space-y-2 pt-1'>
+                    <div className='h-2.5 w-full rounded bg-slate-200/80 dark:bg-slate-800/80' />
+                    <div className='h-2.5 w-11/12 rounded bg-slate-200/80 dark:bg-slate-800/80' />
+                    <div className='h-2.5 w-4/5 rounded bg-slate-200/80 dark:bg-slate-800/80' />
+                  </div>
+                </div>
+
+                <button
+                  type='button'
+                  onClick={handleStopGeneration}
+                  className='cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:hover:border-red-800 dark:hover:bg-red-950/50 dark:hover:text-red-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                >
+                  <Square className='w-3 h-3 fill-current' aria-hidden='true' />
+                  <span>Batalkan Penyusunan</span>
+                </button>
+              </div>
+            </section>
+          ) : (
+            activeDoc && (
+              <>
+                {/* Document Metadata & View Mode Toolbar */}
+                <div className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3'>
+                  <div className='flex-1 min-w-0 space-y-1'>
+                    <label htmlFor='active-doc-title' className='sr-only'>
+                      Judul Dokumen PRD
+                    </label>
+                    <input
+                      id='active-doc-title'
+                      type='text'
+                      value={activeDoc.title}
+                      onChange={(e) =>
+                        updateDocumentById(activeDoc.id, (curr) => ({
+                          ...curr,
+                          title: e.target.value,
+                          updatedAt: new Date().toISOString(),
+                        }))
+                      }
+                      className='w-full text-base sm:text-lg font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600 rounded-lg px-1.5 -ml-1.5'
+                    />
+                    <div className='flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400'>
+                      <span>
+                        {wordStats.words} kata (~{wordStats.readMinutes} mnt
+                        baca)
+                      </span>
+
+                      {activeDoc.modelUsed && (
+                        <>
+                          <span>•</span>
+                          <span className='font-mono text-[11px] text-teal-800 dark:text-teal-300'>
+                            {activeDoc.providerUsed}: {activeDoc.modelUsed}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* View Mode Tabs */}
+                  <div className='flex items-center gap-1.5 self-start md:self-center'>
+                    <div
+                      role='group'
+                      aria-label='Mode tampilan dokumen'
+                      className='inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+                    >
+                      <button
+                        type='button'
+                        onClick={() => setViewMode('preview')}
+                        aria-pressed={viewMode === 'preview'}
+                        className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          viewMode === 'preview'
+                            ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <BookOpen className='w-3.5 h-3.5' aria-hidden='true' />
+                        <span>Preview</span>
+                      </button>
+
+                      <button
+                        type='button'
+                        onClick={() => setViewMode('split')}
+                        aria-pressed={viewMode === 'split'}
+                        className={`cursor-pointer hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          viewMode === 'split'
+                            ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Columns2 className='w-3.5 h-3.5' aria-hidden='true' />
+                        <span>Split</span>
+                      </button>
+
+                      <button
+                        type='button'
+                        onClick={() => setViewMode('editor')}
+                        aria-pressed={viewMode === 'editor'}
+                        className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          viewMode === 'editor'
+                            ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <PenSquare className='w-3.5 h-3.5' aria-hidden='true' />
+                        <span>Editor</span>
+                      </button>
+                    </div>
+
+                    {viewMode === 'preview' && tocHeadings.length > 0 && (
+                      <button
+                        type='button'
+                        onClick={() => setShowOutline((prev) => !prev)}
+                        aria-pressed={showOutline}
+                        aria-label='Tampilkan atau sembunyikan Daftar Isi'
+                        className={`cursor-pointer hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                          showOutline
+                            ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <ListTree className='w-3.5 h-3.5' aria-hidden='true' />
+                        <span>Outline</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* AI Co-Pilot Refine Bar */}
+                <AiRefineBar
+                  isGenerating={isGenerating}
+                  onStopGeneration={handleStopGeneration}
+                  onRunRefine={handleRunRefine}
+                  history={activeDoc.history ?? []}
+                  onRestoreVersion={handleRestoreVersion}
+                />
+
+                {/* Editor & Preview Grid */}
+                <div className='flex gap-5 items-start'>
+                  <div
+                    className={`flex-1 min-w-0 grid gap-5 ${
+                      viewMode === 'split'
+                        ? 'grid-cols-1 md:grid-cols-2'
+                        : 'grid-cols-1'
+                    }`}
+                  >
+                    {/* Markdown Editor Pane */}
+                    {(viewMode === 'editor' || viewMode === 'split') && (
+                      <div className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col overflow-hidden min-h-[600px]'>
+                        <div className='flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800'>
+                          <span className='text-xs font-semibold text-slate-700 dark:text-slate-300'>
+                            Markdown Editor
+                          </span>
+                          <div className='flex flex-wrap gap-1'>
+                            <button
+                              type='button'
+                              onClick={() =>
+                                updateDocumentById(activeDoc.id, (curr) => {
+                                  const tidied = normalizePrdMarkdown(
+                                    curr.content,
+                                  );
+                                  return {
+                                    ...curr,
+                                    content: tidied,
+                                    title: extractTitleFromMarkdown(
+                                      tidied,
+                                      curr.title,
+                                    ),
+                                    updatedAt: new Date().toISOString(),
+                                  };
+                                })
+                              }
+                              className='cursor-pointer px-2 py-1 rounded-md text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-300/70 dark:border-teal-800 text-teal-900 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors'
+                            >
+                              Rapikan Penomoran
+                            </button>
+                            {QUICK_EDITOR_SNIPPETS.map((item) => (
+                              <button
+                                key={item.label}
+                                type='button'
+                                onClick={() =>
+                                  updateDocumentById(activeDoc.id, (curr) => ({
+                                    ...curr,
+                                    content: `${curr.content.trimEnd()}\n${item.snippet}`,
+                                    updatedAt: new Date().toISOString(),
+                                  }))
+                                }
+                                className='cursor-pointer px-2 py-1 rounded-md text-[11px] font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors'
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <label
+                          htmlFor='prd-markdown-textarea'
+                          className='sr-only'
+                        >
+                          Isi Markdown Dokumen PRD
+                        </label>
+                        <textarea
+                          id='prd-markdown-textarea'
+                          value={activeDoc.content}
+                          onChange={(e) =>
+                            updateDocumentById(activeDoc.id, (curr) => ({
+                              ...curr,
+                              content: e.target.value,
+                              title: extractTitleFromMarkdown(
+                                e.target.value,
+                                curr.title,
+                              ),
+                              updatedAt: new Date().toISOString(),
+                            }))
+                          }
+                          spellCheck={false}
+                          className='flex-1 w-full p-5 text-xs sm:text-sm font-mono leading-relaxed bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 resize-y min-h-[560px] focus:outline-none'
+                        />
+                      </div>
+                    )}
+
+                    {/* Rendered PRD Preview Pane */}
+                    {(viewMode === 'preview' || viewMode === 'split') && (
+                      <div className='rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 lg:p-10 min-h-[600px] overflow-x-auto'>
+                        <PrdMarkdownPreview
+                          markdown={activeDoc.content}
+                          reasoningContent={activeDoc.reasoningLog}
+                          isThinking={isThinkingStream}
+                          isGenerating={isGenerating}
+                          streamStatusLabel={streamStatusLabel}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sticky Outline / Table of Contents */}
+                  {viewMode === 'preview' &&
+                    showOutline &&
+                    tocHeadings.length > 0 && (
+                      <nav
+                        aria-label='Daftar Isi Dokumen PRD'
+                        className='no-print hidden xl:block sticky top-24 w-64 shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 max-h-[calc(100vh-7.5rem)] overflow-y-auto'
+                      >
+                        <h4 className='text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3'>
+                          Daftar Isi PRD
+                        </h4>
+                        <ul className='space-y-1.5 text-xs'>
+                          {tocHeadings.map((h, index) => (
+                            <li
+                              key={`${h.id}-${index}`}
+                              className={h.level === 3 ? 'pl-3.5' : ''}
+                            >
+                              <a
+                                href={`#${h.id}`}
+                                className='block py-1 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 line-clamp-2 transition-colors'
+                              >
+                                {h.text}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </nav>
+                    )}
+                </div>
+              </>
+            )
+          )}
+        </main>
+      </div>
+
+      {/* Modals */}
+      <AiSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={aiSettings}
+        onChangeSettings={setAiSettings}
+        cachedModels={cachedModels}
+        onUpdateCachedModels={handleUpdateCachedModels}
+        serverGeminiReady={serverGeminiReady}
+      />
+
+      <AiGeneratorModal
+        isOpen={isWizardOpen}
+        onClose={() => setIsWizardOpen(false)}
+        settings={aiSettings}
+        onOpenAiSettings={() => {
+          setIsWizardOpen(false);
+          setIsSettingsOpen(true);
+        }}
+        onGenerate={handleWizardGenerate}
+        serverGeminiReady={serverGeminiReady}
+        cachedModels={cachedModels}
+      />
+    </div>
+  );
+}
