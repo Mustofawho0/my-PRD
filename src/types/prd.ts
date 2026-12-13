@@ -88,3 +88,31 @@ export interface AiCandidate {
   providerId: AiProviderId;
   modelId: string;
 }
+
+export type CloudDbProviderType = 'supabase' | 'upstash-kv' | 'neon-postgres';
+
+export type CloudConnectionMode = 'server-auto' | 'custom-supabase';
+
+export interface CloudSyncSettings {
+  enabled: boolean;
+  mode: CloudConnectionMode;
+  workspaceId: string;
+  passcode: string;
+  customSupabaseUrl: string;
+  customSupabaseAnonKey: string;
+}
+
+export type CloudSyncRuntimeState =
+  | 'local-only'
+  | 'checking'
+  | 'syncing'
+  | 'synced'
+  | 'offline-fallback'
+  | 'error';
+
+export interface ServerCloudDbStatus {
+  configuredOnServer: boolean;
+  provider: CloudDbProviderType | null;
+  requiresAccessCode: boolean;
+}
+

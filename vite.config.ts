@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { GoogleGenAI } from '@google/genai';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
+import { handleCloudDbRequest } from './api/cloud-db';
 
 const ALLOWED_CLOUD_HOSTS = new Set([
   'openrouter.ai',
@@ -67,10 +68,18 @@ function readRequestBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-function cloudAiProxyPlugin(serverGeminiKey: string): Plugin {
+function cloudAiProxyPlugin(
+  serverGeminiKey: string,
+  loadedEnv: Record<string, string>,
+): Plugin {
   const attachMiddleware = (middlewares: {
     use: (route: string, fn: (req: IncomingMessage, res: ServerResponse) => void) => void;
   }) => {
+    // 0. Endpoint Database Cloud Online (identik dengan Vercel Serverless Function api/cloud-db.ts)
+    middlewares.use('/api/cloud-db', (req, res) => {
+      void handleCloudDbRequest(req, res, { ...process.env, ...loadedEnv });
+    });
+
     // 1. Endpoint status konfigurasi GEMINI_API_KEY di .env (tanpa mengekspos nilai key ke browser)
     middlewares.use('/api/gemini-status', (req, res) => {
       if (req.method !== 'GET') {
@@ -376,7 +385,7 @@ export default defineConfig(({ mode }) => {
   const serverGeminiKey = (env.GOOGLE_API_KEY || env.GEMINI_API_KEY || '').trim();
 
   return {
-    plugins: [react(), tailwindcss(), cloudAiProxyPlugin(serverGeminiKey)],
+    plugins: [react(), tailwindcss(), cloudAiProxyPlugin(serverGeminiKey, env)],
     server: {
       port: 5173,
       open: false,

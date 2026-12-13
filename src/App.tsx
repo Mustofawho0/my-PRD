@@ -3,8 +3,11 @@ import {
   AlertCircle,
   BookOpen,
   Check,
+  Cloud,
+  CloudOff,
   Columns2,
   Copy,
+  Database,
   Download,
   FileCode2,
   FileJson,
@@ -20,6 +23,7 @@ import {
   Moon,
   PenSquare,
   Printer,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
@@ -34,6 +38,7 @@ import { AI_PROVIDERS } from './config/aiProviders';
 import { AiGeneratorModal } from './components/AiGeneratorModal';
 import { AiRefineBar } from './components/AiRefineBar';
 import { AiSettingsModal } from './components/AiSettingsModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
 import { PrdMarkdownPreview } from './components/PrdMarkdownPreview';
 import {
   buildAvailableAiCandidates,
@@ -42,6 +47,15 @@ import {
   hasAnyConfiguredProvider,
   syncConfiguredProvidersModels,
 } from './services/aiClient';
+import {
+  buildWorkspaceSignature,
+  checkServerCloudDbStatus,
+  deleteCloudDocument,
+  fetchCloudDocuments,
+  isCloudSyncConfigured,
+  pushCloudDocuments,
+  reconcileCloudDocuments,
+} from './services/cloudSyncService';
 import {
   buildDirectPromptPrdPrompts,
   buildPrdGenerationPrompts,
@@ -54,11 +68,15 @@ import {
   loadActiveDocId,
   loadAiSettings,
   loadCachedModels,
+  loadCloudSyncLedger,
+  loadCloudSyncSettings,
   loadDocuments,
   loadThemePreference,
   saveActiveDocId,
   saveAiSettings,
   saveCachedModels,
+  saveCloudSyncLedger,
+  saveCloudSyncSettings,
   saveDocuments,
   saveThemePreference,
 } from './services/storageService';
@@ -66,9 +84,12 @@ import type {
   AiModelOption,
   AiProviderId,
   AiSettings,
+  CloudSyncRuntimeState,
+  CloudSyncSettings,
   PrdDocument,
   PrdVersionSnapshot,
   PrdWizardInput,
+  ServerCloudDbStatus,
 } from './types/prd';
 import {
   exportPrdAsMarkdown,
@@ -131,8 +152,25 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isCloudModalOpen, setIsCloudModalOpen] = useState<boolean>(false);
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
   const [showExportMenu, setShowExportMenu] = useState<boolean>(false);
+
+  const [cloudSettings, setCloudSettings] = useState<CloudSyncSettings>(() =>
+    loadCloudSyncSettings(),
+  );
+  const [serverCloudStatus, setServerCloudStatus] =
+    useState<ServerCloudDbStatus>({
+      configuredOnServer: false,
+      provider: null,
+      requiresAccessCode: false,
+    });
+  const [cloudRuntimeState, setCloudRuntimeState] =
+    useState<CloudSyncRuntimeState>('checking');
+  const [cloudErrorMsg, setCloudErrorMsg] = useState<string | null>(null);
+  const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<string | null>(
+    null,
+  );
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isThinkingStream, setIsThinkingStream] = useState<boolean>(false);
@@ -155,6 +193,13 @@ export function App() {
   const bootTimestampRef = useRef<number>(
     typeof performance !== 'undefined' ? performance.now() : 0,
   );
+  const documentsRef = useRef<PrdDocument[]>(documents);
+  const cloudSettingsRef = useRef<CloudSyncSettings>(cloudSettings);
+  const serverCloudStatusRef = useRef<ServerCloudDbStatus>(serverCloudStatus);
+  const dirtyDocIdsRef = useRef<Set<string>>(new Set());
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
+  const lastCloudPullEpochRef = useRef<number>(0);
 
   // Apply dark mode class & colorScheme on root <html>
   useEffect(() => {
@@ -190,10 +235,315 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [serverCheckDone]);
 
-  // Persist documents to localStorage
+  // Persist documents to localStorage (acts as instant local cache & offline fallback)
   useEffect(() => {
+    documentsRef.current = documents;
     saveDocuments(documents);
   }, [documents]);
+
+  // Persist Cloud Sync settings
+  useEffect(() => {
+    cloudSettingsRef.current = cloudSettings;
+    saveCloudSyncSettings(cloudSettings);
+  }, [cloudSettings]);
+
+  useEffect(() => {
+    serverCloudStatusRef.current = serverCloudStatus;
+  }, [serverCloudStatus]);
+
+  const isNetworkOfflineError = (err: unknown): boolean => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return true;
+    }
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    return (
+      msg.includes('failed to fetch') ||
+      msg.includes('networkerror') ||
+      msg.includes('network request failed') ||
+      msg.includes('load failed')
+    );
+  };
+
+  const runCloudReconcile = async (params?: {
+    overrideSettings?: CloudSyncSettings;
+    overrideServerStatus?: ServerCloudDbStatus;
+    silent?: boolean;
+    throwOnError?: boolean;
+  }): Promise<void> => {
+    const effSettings = params?.overrideSettings ?? cloudSettingsRef.current;
+    const effServerStatus =
+      params?.overrideServerStatus ?? serverCloudStatusRef.current;
+
+    if (!isCloudSyncConfigured(effSettings, effServerStatus)) {
+      setCloudRuntimeState('local-only');
+      setCloudErrorMsg(null);
+      return;
+    }
+
+    if (syncInFlightRef.current && params?.silent) return;
+    syncInFlightRef.current = true;
+    setCloudRuntimeState('syncing');
+    setCloudErrorMsg(null);
+
+    try {
+      const wsSig = buildWorkspaceSignature(effSettings);
+      const preferServerProxy = effServerStatus.requiresAccessCode;
+      const remote = await fetchCloudDocuments(effSettings, {
+        preferServerProxy,
+      });
+      const currentLedger = loadCloudSyncLedger();
+
+      const reconciled = reconcileCloudDocuments({
+        localDocuments: documentsRef.current,
+        remoteDocuments: remote.documents,
+        ledger: currentLedger,
+        workspaceSignature: wsSig,
+      });
+
+      if (reconciled.documentIdsToDeleteRemotely.length > 0) {
+        await Promise.all(
+          reconciled.documentIdsToDeleteRemotely.map((delId) =>
+            deleteCloudDocument(effSettings, delId, { preferServerProxy }),
+          ),
+        );
+      }
+
+      if (reconciled.documentsToUpload.length > 0) {
+        await pushCloudDocuments(effSettings, reconciled.documentsToUpload, {
+          preferServerProxy,
+        });
+      }
+
+      saveCloudSyncLedger(reconciled.nextLedger);
+      dirtyDocIdsRef.current.clear();
+
+      documentsRef.current = reconciled.mergedDocuments;
+      setDocuments(reconciled.mergedDocuments);
+      setActiveDocId((prevId) =>
+        reconciled.mergedDocuments.some((d) => d.id === prevId)
+          ? prevId
+          : (reconciled.mergedDocuments[0]?.id ?? ''),
+      );
+
+      const syncedIso = new Date().toISOString();
+      lastCloudPullEpochRef.current = Date.now();
+      setLastCloudSyncedAt(syncedIso);
+      setCloudRuntimeState('synced');
+
+      if (reconciled.migratedFromLocalCount > 0 && !params?.silent) {
+        setBannerMessage({
+          type: 'info',
+          text: `${reconciled.migratedFromLocalCount} dokumen PRD dari penyimpanan lokal berhasil dimigrasikan secara otomatis ke Database Cloud.`,
+        });
+      }
+    } catch (err) {
+      const offline = isNetworkOfflineError(err);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyinkronkan dokumen dengan Cloud Database.';
+      setCloudRuntimeState(offline ? 'offline-fallback' : 'error');
+      setCloudErrorMsg(msg);
+      if (params?.throwOnError) {
+        throw err;
+      }
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  };
+
+  const scheduleCloudAutoSave = (docIds: string[], immediate = false) => {
+    for (const id of docIds) {
+      if (id) dirtyDocIdsRef.current.add(id);
+    }
+
+    if (
+      !isCloudSyncConfigured(
+        cloudSettingsRef.current,
+        serverCloudStatusRef.current,
+      )
+    ) {
+      return;
+    }
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+
+    autoSaveTimerRef.current = window.setTimeout(
+      async () => {
+        autoSaveTimerRef.current = null;
+        const effSettings = cloudSettingsRef.current;
+        const effServerStatus = serverCloudStatusRef.current;
+        if (!isCloudSyncConfigured(effSettings, effServerStatus)) return;
+
+        const targetIds = Array.from(dirtyDocIdsRef.current);
+        if (targetIds.length === 0) return;
+
+        const docsToPush = documentsRef.current.filter((d) =>
+          targetIds.includes(d.id),
+        );
+        if (docsToPush.length === 0) {
+          dirtyDocIdsRef.current.clear();
+          return;
+        }
+
+        const pushedVersions = new Map(
+          docsToPush.map((d) => [d.id, d.updatedAt]),
+        );
+        setCloudRuntimeState('syncing');
+
+        try {
+          const { syncedAt } = await pushCloudDocuments(
+            effSettings,
+            docsToPush,
+            { preferServerProxy: effServerStatus.requiresAccessCode },
+          );
+          const wsSig = buildWorkspaceSignature(effSettings);
+          const ledger = loadCloudSyncLedger();
+          const wsSynced = { ...(ledger.syncedMapByWorkspace[wsSig] ?? {}) };
+
+          for (const [pushedId, pushedUpdatedAt] of pushedVersions.entries()) {
+            wsSynced[pushedId] = pushedUpdatedAt;
+            const latestLocal = documentsRef.current.find(
+              (d) => d.id === pushedId,
+            );
+            if (!latestLocal || latestLocal.updatedAt === pushedUpdatedAt) {
+              dirtyDocIdsRef.current.delete(pushedId);
+            }
+          }
+
+          saveCloudSyncLedger({
+            ...ledger,
+            boundWorkspaceSignature: wsSig,
+            syncedMapByWorkspace: {
+              ...ledger.syncedMapByWorkspace,
+              [wsSig]: wsSynced,
+            },
+          });
+
+          setLastCloudSyncedAt(syncedAt);
+          setCloudErrorMsg(null);
+
+          if (dirtyDocIdsRef.current.size > 0) {
+            scheduleCloudAutoSave([], false);
+          } else {
+            setCloudRuntimeState('synced');
+          }
+        } catch (err) {
+          const offline = isNetworkOfflineError(err);
+          setCloudRuntimeState(offline ? 'offline-fallback' : 'error');
+          setCloudErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Gagal menyimpan otomatis ke Cloud Database.',
+          );
+        }
+      },
+      immediate ? 80 : 850,
+    );
+  };
+
+  const queueOrExecuteCloudDelete = async (docId: string): Promise<void> => {
+    dirtyDocIdsRef.current.delete(docId);
+    const effSettings = cloudSettingsRef.current;
+    const effServerStatus = serverCloudStatusRef.current;
+    if (!isCloudSyncConfigured(effSettings, effServerStatus)) return;
+
+    const wsSig = buildWorkspaceSignature(effSettings);
+    setCloudRuntimeState('syncing');
+
+    try {
+      const { syncedAt } = await deleteCloudDocument(effSettings, docId);
+      const ledger = loadCloudSyncLedger();
+      const wsSynced = { ...(ledger.syncedMapByWorkspace[wsSig] ?? {}) };
+      delete wsSynced[docId];
+      const wsDeletes = (
+        ledger.pendingDeletesByWorkspace[wsSig] ?? []
+      ).filter((id) => id !== docId);
+
+      saveCloudSyncLedger({
+        ...ledger,
+        syncedMapByWorkspace: {
+          ...ledger.syncedMapByWorkspace,
+          [wsSig]: wsSynced,
+        },
+        pendingDeletesByWorkspace: {
+          ...ledger.pendingDeletesByWorkspace,
+          [wsSig]: wsDeletes,
+        },
+      });
+
+      setLastCloudSyncedAt(syncedAt);
+      setCloudErrorMsg(null);
+      setCloudRuntimeState('synced');
+    } catch (err) {
+      const ledger = loadCloudSyncLedger();
+      const existingDeletes = new Set(
+        ledger.pendingDeletesByWorkspace[wsSig] ?? [],
+      );
+      existingDeletes.add(docId);
+      saveCloudSyncLedger({
+        ...ledger,
+        pendingDeletesByWorkspace: {
+          ...ledger.pendingDeletesByWorkspace,
+          [wsSig]: Array.from(existingDeletes),
+        },
+      });
+      const offline = isNetworkOfflineError(err);
+      setCloudRuntimeState(offline ? 'offline-fallback' : 'error');
+      setCloudErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Penghapusan disimpan di antrean lokal dan akan disinkronkan saat online.',
+      );
+    }
+  };
+
+  // Detect Server Cloud Database on startup & run initial cross-device sync + localStorage migration
+  useEffect(() => {
+    let active = true;
+    checkServerCloudDbStatus()
+      .then(async (status) => {
+        if (!active) return;
+        serverCloudStatusRef.current = status;
+        setServerCloudStatus(status);
+        await runCloudReconcile({
+          overrideServerStatus: status,
+          silent: false,
+        });
+      })
+      .catch(() => {
+        if (active) setCloudRuntimeState('local-only');
+      });
+
+    return () => {
+      active = false;
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Automatic offline -> online recovery & cross-device tab-focus pull
+  useEffect(() => {
+    const handleOnline = () => {
+      void runCloudReconcile({ silent: true });
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (isGenerating || dirtyDocIdsRef.current.size > 0) return;
+      if (Date.now() - lastCloudPullEpochRef.current < 4000) return;
+      void runCloudReconcile({ silent: true });
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isGenerating]);
 
   // Persist activeDocId
   useEffect(() => {
@@ -346,10 +696,14 @@ export function App() {
   const updateDocumentById = (
     docId: string,
     updater: (doc: PrdDocument) => PrdDocument,
+    options?: { immediateCloudSave?: boolean },
   ) => {
-    setDocuments((prev) =>
-      prev.map((doc) => (doc.id === docId ? updater(doc) : doc)),
-    );
+    setDocuments((prev) => {
+      const next = prev.map((doc) => (doc.id === docId ? updater(doc) : doc));
+      documentsRef.current = next;
+      return next;
+    });
+    scheduleCloudAutoSave([docId], Boolean(options?.immediateCloudSave));
   };
 
   const handleCreateBlankPrd = () => {
@@ -364,7 +718,12 @@ export function App() {
       history: [],
       content: '',
     };
-    setDocuments((prev) => [newDoc, ...prev]);
+    setDocuments((prev) => {
+      const next = [newDoc, ...prev];
+      documentsRef.current = next;
+      return next;
+    });
+    scheduleCloudAutoSave([newDoc.id], true);
     setActiveDocId(newDoc.id);
     setViewMode('split');
     setSidebarOpenMobile(false);
@@ -380,7 +739,12 @@ export function App() {
       updatedAt: now,
       history: [],
     };
-    setDocuments((prev) => [copy, ...prev]);
+    setDocuments((prev) => {
+      const next = [copy, ...prev];
+      documentsRef.current = next;
+      return next;
+    });
+    scheduleCloudAutoSave([copy.id], true);
     setActiveDocId(copy.id);
     setBannerMessage({
       type: 'info',
@@ -389,10 +753,15 @@ export function App() {
   };
 
   const handleDeleteDoc = (doc: PrdDocument) => {
+    const cloudActive = isCloudSyncConfigured(cloudSettings, serverCloudStatus);
     const confirmed = window.confirm(
-      `Hapus dokumen "${doc.title}" dari penyimpanan browser?`,
+      cloudActive
+        ? `Hapus dokumen "${doc.title}" dari Cloud Database & perangkat ini?`
+        : `Hapus dokumen "${doc.title}" dari penyimpanan browser?`,
     );
     if (!confirmed) return;
+
+    void queueOrExecuteCloudDelete(doc.id);
 
     const remaining = documents.filter((d) => d.id !== doc.id);
     if (remaining.length === 0) {
@@ -407,9 +776,12 @@ export function App() {
         history: [],
         content: '',
       };
+      documentsRef.current = [emptyFallback];
       setDocuments([emptyFallback]);
+      scheduleCloudAutoSave([emptyFallback.id], true);
       setActiveDocId(emptyFallback.id);
     } else {
+      documentsRef.current = remaining;
       setDocuments(remaining);
       if (activeDocId === doc.id) {
         setActiveDocId(remaining[0].id);
@@ -501,16 +873,20 @@ export function App() {
       const finishedAt = new Date().toISOString();
 
       if (shouldReuseActive) {
-        updateDocumentById(targetDocId, (curr) => ({
-          ...curr,
-          title: resolvedTitle,
-          summary,
-          content: finalNormalized,
-          reasoningLog: result.reasoningContent,
-          providerUsed: result.providerName,
-          modelUsed: result.modelId,
-          updatedAt: finishedAt,
-        }));
+        updateDocumentById(
+          targetDocId,
+          (curr) => ({
+            ...curr,
+            title: resolvedTitle,
+            summary,
+            content: finalNormalized,
+            reasoningLog: result.reasoningContent,
+            providerUsed: result.providerName,
+            modelUsed: result.modelId,
+            updatedAt: finishedAt,
+          }),
+          { immediateCloudSave: true },
+        );
       } else {
         const newDoc: PrdDocument = {
           id: targetDocId,
@@ -525,7 +901,12 @@ export function App() {
           reasoningLog: result.reasoningContent,
           history: [],
         };
-        setDocuments((prev) => [newDoc, ...prev]);
+        setDocuments((prev) => {
+          const next = [newDoc, ...prev];
+          documentsRef.current = next;
+          return next;
+        });
+        scheduleCloudAutoSave([newDoc.id], true);
       }
 
       setActiveDocId(targetDocId);
@@ -699,16 +1080,20 @@ export function App() {
         `Sebelum: ${actionLabel}`,
       );
 
-      updateDocumentById(targetDocId, (curr) => ({
-        ...curr,
-        content: finalMerged,
-        title: extractTitleFromMarkdown(finalMerged, curr.title),
-        history: updatedHistory,
-        reasoningLog: result.reasoningContent,
-        providerUsed: result.providerName,
-        modelUsed: result.modelId,
-        updatedAt: new Date().toISOString(),
-      }));
+      updateDocumentById(
+        targetDocId,
+        (curr) => ({
+          ...curr,
+          content: finalMerged,
+          title: extractTitleFromMarkdown(finalMerged, curr.title),
+          history: updatedHistory,
+          reasoningLog: result.reasoningContent,
+          providerUsed: result.providerName,
+          modelUsed: result.modelId,
+          updatedAt: new Date().toISOString(),
+        }),
+        { immediateCloudSave: true },
+      );
 
       setBannerMessage({
         type: 'info',
@@ -740,13 +1125,17 @@ export function App() {
       'Sebelum pemulihan versi',
     );
     const cleanSnapshotContent = normalizePrdMarkdown(snapshot.content);
-    updateDocumentById(activeDoc.id, (curr) => ({
-      ...curr,
-      content: cleanSnapshotContent,
-      title: extractTitleFromMarkdown(cleanSnapshotContent, curr.title),
-      history: historyWithCurrent.filter((h) => h.id !== snapshot.id),
-      updatedAt: new Date().toISOString(),
-    }));
+    updateDocumentById(
+      activeDoc.id,
+      (curr) => ({
+        ...curr,
+        content: cleanSnapshotContent,
+        title: extractTitleFromMarkdown(cleanSnapshotContent, curr.title),
+        history: historyWithCurrent.filter((h) => h.id !== snapshot.id),
+        updatedAt: new Date().toISOString(),
+      }),
+      { immediateCloudSave: true },
+    );
     setBannerMessage({
       type: 'info',
       text: `Dokumen dipulihkan ke snapshot "${snapshot.label}".`,
@@ -797,14 +1186,25 @@ export function App() {
             merged.unshift(doc);
           }
         }
+        documentsRef.current = merged;
         return merged;
       });
+      scheduleCloudAutoSave(
+        importedDocs.map((d) => d.id),
+        true,
+      );
       if (importedDocs[0]) {
         setActiveDocId(importedDocs[0].id);
       }
+      const cloudActive = isCloudSyncConfigured(
+        cloudSettings,
+        serverCloudStatus,
+      );
       setBannerMessage({
         type: 'info',
-        text: `Berhasil mengimpor ${importedDocs.length} dokumen PRD ke LocalStorage.`,
+        text: cloudActive
+          ? `Berhasil mengimpor & menyinkronkan ${importedDocs.length} dokumen PRD ke Database Cloud.`
+          : `Berhasil mengimpor ${importedDocs.length} dokumen PRD ke LocalStorage.`,
       });
     } catch (err) {
       setBannerMessage({
@@ -828,6 +1228,74 @@ export function App() {
       saveCachedModels(next);
       return next;
     });
+  };
+
+  const handleApplyCloudSettingsAndSync = async (
+    nextSettings: CloudSyncSettings,
+  ) => {
+    cloudSettingsRef.current = nextSettings;
+    setCloudSettings(nextSettings);
+    saveCloudSyncSettings(nextSettings);
+    await runCloudReconcile({
+      overrideSettings: nextSettings,
+      silent: false,
+      throwOnError: true,
+    });
+  };
+
+  const handleForceUploadLocalToCloud = async (
+    targetSettings: CloudSyncSettings,
+  ) => {
+    cloudSettingsRef.current = targetSettings;
+    setCloudSettings(targetSettings);
+    saveCloudSyncSettings(targetSettings);
+
+    if (!isCloudSyncConfigured(targetSettings, serverCloudStatusRef.current)) {
+      throw new Error(
+        'Konfigurasi Database Cloud belum lengkap. Hubungkan Vercel Storage atau isi URL & Anon Key Supabase terlebih dahulu.',
+      );
+    }
+
+    setCloudRuntimeState('syncing');
+    try {
+      const currentDocs = documentsRef.current;
+      const { syncedAt } = await pushCloudDocuments(
+        targetSettings,
+        currentDocs,
+      );
+      const wsSig = buildWorkspaceSignature(targetSettings);
+      const ledger = loadCloudSyncLedger();
+      const wsSynced: Record<string, string> = {
+        ...(ledger.syncedMapByWorkspace[wsSig] ?? {}),
+      };
+      for (const d of currentDocs) {
+        wsSynced[d.id] = d.updatedAt;
+      }
+      saveCloudSyncLedger({
+        ...ledger,
+        boundWorkspaceSignature: wsSig,
+        syncedMapByWorkspace: {
+          ...ledger.syncedMapByWorkspace,
+          [wsSig]: wsSynced,
+        },
+      });
+      dirtyDocIdsRef.current.clear();
+      setLastCloudSyncedAt(syncedAt);
+      setCloudErrorMsg(null);
+      setCloudRuntimeState('synced');
+      await runCloudReconcile({
+        overrideSettings: targetSettings,
+        silent: true,
+        throwOnError: true,
+      });
+    } catch (err) {
+      const offline = isNetworkOfflineError(err);
+      setCloudRuntimeState(offline ? 'offline-fallback' : 'error');
+      setCloudErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengunggah ke Cloud.',
+      );
+      throw err;
+    }
   };
 
   if (isInitialBooting) {
@@ -899,6 +1367,61 @@ export function App() {
 
         {/* Right Controls */}
         <div className='flex items-center gap-2'>
+          {/* Cloud Database & Cross-Device Sync Pill */}
+          <button
+            type='button'
+            onClick={() => setIsCloudModalOpen(true)}
+            aria-label='Pengaturan Database Cloud dan Sinkronisasi Perangkat'
+            className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+              cloudRuntimeState === 'synced' || cloudRuntimeState === 'syncing'
+                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
+                : cloudRuntimeState === 'offline-fallback'
+                  ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                  : cloudRuntimeState === 'error'
+                    ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/50'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            {cloudRuntimeState === 'syncing' ||
+            cloudRuntimeState === 'checking' ? (
+              <Loader2
+                className='w-3.5 h-3.5 shrink-0 animate-spin motion-reduce:animate-none'
+                aria-hidden='true'
+              />
+            ) : cloudRuntimeState === 'synced' ? (
+              <Cloud className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+            ) : cloudRuntimeState === 'offline-fallback' ? (
+              <CloudOff className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+            ) : cloudRuntimeState === 'error' ? (
+              <AlertCircle
+                className='w-3.5 h-3.5 shrink-0'
+                aria-hidden='true'
+              />
+            ) : (
+              <Database className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+            )}
+            <span className='hidden xl:inline'>
+              {cloudRuntimeState === 'syncing'
+                ? 'Menyimpan Cloud...'
+                : cloudRuntimeState === 'checking'
+                  ? 'Cek Cloud...'
+                  : cloudRuntimeState === 'synced'
+                    ? 'Cloud Tersinkron'
+                    : cloudRuntimeState === 'offline-fallback'
+                      ? 'Offline (Cache)'
+                      : cloudRuntimeState === 'error'
+                        ? 'Cloud Perlu Cek'
+                        : 'DB Lokal (Atur Cloud)'}
+            </span>
+            <span className='hidden sm:inline xl:hidden'>
+              {cloudRuntimeState === 'synced'
+                ? 'Cloud'
+                : cloudRuntimeState === 'syncing'
+                  ? 'Sinkron...'
+                  : 'Cloud DB'}
+            </span>
+          </button>
+
           {/* Active AI Provider Pill */}
           <button
             type='button'
@@ -1159,16 +1682,65 @@ export function App() {
             })}
           </div>
 
-          {/* LocalStorage Backup & Restore Footer */}
+          {/* Cloud Sync & Backup Footer */}
           <div className='p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2'>
-            <div className='flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400'>
-              <span className='inline-flex items-center gap-1 font-medium'>
-                <HardDriveDownload
-                  className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400'
-                  aria-hidden='true'
-                />
-                <span>Tersimpan di LocalStorage</span>
-              </span>
+            <div className='flex items-center justify-between gap-1.5 text-[11px] text-slate-600 dark:text-slate-400'>
+              <button
+                type='button'
+                onClick={() => setIsCloudModalOpen(true)}
+                className='cursor-pointer inline-flex items-center gap-1.5 font-medium text-left hover:text-teal-800 dark:hover:text-teal-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded'
+              >
+                {cloudRuntimeState === 'synced' ? (
+                  <>
+                    <Cloud
+                      className='w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400'
+                      aria-hidden='true'
+                    />
+                    <span>Tersimpan di Cloud &amp; Cache</span>
+                  </>
+                ) : cloudRuntimeState === 'syncing' ? (
+                  <>
+                    <Loader2
+                      className='w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400 animate-spin motion-reduce:animate-none'
+                      aria-hidden='true'
+                    />
+                    <span>Menyimpan ke Cloud...</span>
+                  </>
+                ) : cloudRuntimeState === 'offline-fallback' ? (
+                  <>
+                    <CloudOff
+                      className='w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400'
+                      aria-hidden='true'
+                    />
+                    <span>Offline (Tersimpan di Cache)</span>
+                  </>
+                ) : (
+                  <>
+                    <HardDriveDownload
+                      className='w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400'
+                      aria-hidden='true'
+                    />
+                    <span>DB Lokal — Klik untuk Cloud</span>
+                  </>
+                )}
+              </button>
+
+              {isCloudSyncConfigured(cloudSettings, serverCloudStatus) && (
+                <button
+                  type='button'
+                  onClick={() =>
+                    void runCloudReconcile({ silent: false })
+                  }
+                  disabled={cloudRuntimeState === 'syncing'}
+                  aria-label='Sinkronkan dokumen dengan Cloud sekarang'
+                  className='cursor-pointer p-1 rounded-md text-slate-500 hover:text-teal-800 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors'
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${cloudRuntimeState === 'syncing' ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                    aria-hidden='true'
+                  />
+                </button>
+              )}
             </div>
             <div className='grid grid-cols-2 gap-1.5'>
               <button
@@ -1646,6 +2218,22 @@ export function App() {
         onGenerate={handleWizardGenerate}
         serverGeminiReady={serverGeminiReady}
         cachedModels={cachedModels}
+      />
+
+      <CloudSyncModal
+        isOpen={isCloudModalOpen}
+        onClose={() => setIsCloudModalOpen(false)}
+        settings={cloudSettings}
+        serverStatus={serverCloudStatus}
+        runtimeState={cloudRuntimeState}
+        errorMessage={cloudErrorMsg}
+        lastSyncedAt={lastCloudSyncedAt}
+        documentCount={documents.length}
+        onApplySettingsAndSync={handleApplyCloudSettingsAndSync}
+        onManualSyncNow={() =>
+          runCloudReconcile({ silent: false, throwOnError: true })
+        }
+        onForceUploadLocalToCloud={handleForceUploadLocalToCloud}
       />
     </div>
   );

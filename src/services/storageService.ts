@@ -1,5 +1,11 @@
 import { DEFAULT_AI_SETTINGS } from '../config/aiProviders';
-import type { AiModelOption, AiProviderId, AiSettings, PrdDocument } from '../types/prd';
+import type {
+  AiModelOption,
+  AiProviderId,
+  AiSettings,
+  CloudSyncSettings,
+  PrdDocument,
+} from '../types/prd';
 import {
   isPlaceholderOrEmptyContent,
   normalizePrdMarkdown,
@@ -12,7 +18,30 @@ const STORAGE_KEYS = {
   AI_SETTINGS: 'prd_studio_ai_settings_v1',
   CACHED_MODELS: 'prd_studio_cached_models_v1',
   THEME: 'prd_studio_theme_v1',
+  CLOUD_SYNC_SETTINGS: 'prd_studio_cloud_sync_settings_v1',
+  CLOUD_SYNC_LEDGER: 'prd_studio_cloud_sync_ledger_v1',
 } as const;
+
+export const DEFAULT_CLOUD_SYNC_SETTINGS: CloudSyncSettings = {
+  enabled: true,
+  mode: 'server-auto',
+  workspaceId: 'default',
+  passcode: '',
+  customSupabaseUrl: '',
+  customSupabaseAnonKey: '',
+};
+
+export interface CloudSyncLedger {
+  boundWorkspaceSignature: string | null;
+  syncedMapByWorkspace: Record<string, Record<string, string>>;
+  pendingDeletesByWorkspace: Record<string, string[]>;
+}
+
+const EMPTY_CLOUD_LEDGER: CloudSyncLedger = {
+  boundWorkspaceSignature: null,
+  syncedMapByWorkspace: {},
+  pendingDeletesByWorkspace: {},
+};
 
 const MAX_HISTORY_SNAPSHOTS = 10;
 
@@ -277,6 +306,95 @@ export function saveThemePreference(theme: 'light' | 'dark'): void {
   } catch {
     // Ignore
   }
+}
+
+export function loadCloudSyncSettings(): CloudSyncSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CLOUD_SYNC_SETTINGS);
+    if (!raw) return DEFAULT_CLOUD_SYNC_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<CloudSyncSettings>;
+    return {
+      enabled:
+        typeof parsed.enabled === 'boolean'
+          ? parsed.enabled
+          : DEFAULT_CLOUD_SYNC_SETTINGS.enabled,
+      mode:
+        parsed.mode === 'custom-supabase' ? 'custom-supabase' : 'server-auto',
+      workspaceId:
+        typeof parsed.workspaceId === 'string' && parsed.workspaceId.trim()
+          ? parsed.workspaceId.trim()
+          : DEFAULT_CLOUD_SYNC_SETTINGS.workspaceId,
+      passcode: typeof parsed.passcode === 'string' ? parsed.passcode : '',
+      customSupabaseUrl:
+        typeof parsed.customSupabaseUrl === 'string'
+          ? parsed.customSupabaseUrl.trim()
+          : '',
+      customSupabaseAnonKey:
+        typeof parsed.customSupabaseAnonKey === 'string'
+          ? parsed.customSupabaseAnonKey.trim()
+          : '',
+    };
+  } catch {
+    return DEFAULT_CLOUD_SYNC_SETTINGS;
+  }
+}
+
+export function saveCloudSyncSettings(settings: CloudSyncSettings): void {
+  try {
+    localStorage.setItem(
+      STORAGE_KEYS.CLOUD_SYNC_SETTINGS,
+      JSON.stringify(settings),
+    );
+  } catch (err) {
+    console.error('Gagal menyimpan pengaturan Cloud Sync:', err);
+  }
+}
+
+export function loadCloudSyncLedger(): CloudSyncLedger {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CLOUD_SYNC_LEDGER);
+    if (!raw) return EMPTY_CLOUD_LEDGER;
+    const parsed = JSON.parse(raw) as Partial<CloudSyncLedger>;
+    return {
+      boundWorkspaceSignature:
+        typeof parsed.boundWorkspaceSignature === 'string'
+          ? parsed.boundWorkspaceSignature
+          : null,
+      syncedMapByWorkspace:
+        parsed.syncedMapByWorkspace &&
+        typeof parsed.syncedMapByWorkspace === 'object'
+          ? parsed.syncedMapByWorkspace
+          : {},
+      pendingDeletesByWorkspace:
+        parsed.pendingDeletesByWorkspace &&
+        typeof parsed.pendingDeletesByWorkspace === 'object'
+          ? parsed.pendingDeletesByWorkspace
+          : {},
+    };
+  } catch {
+    return EMPTY_CLOUD_LEDGER;
+  }
+}
+
+export function saveCloudSyncLedger(ledger: CloudSyncLedger): void {
+  try {
+    localStorage.setItem(
+      STORAGE_KEYS.CLOUD_SYNC_LEDGER,
+      JSON.stringify(ledger),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function isUnmodifiedStarterDocument(doc: PrdDocument): boolean {
+  if (doc.id !== 'starter-prd-demo') return false;
+  if (Array.isArray(doc.history) && doc.history.length > 0) return false;
+  const starter = createStarterPrdDocument();
+  return (
+    normalizePrdMarkdown(doc.content) === normalizePrdMarkdown(starter.content) &&
+    doc.title.trim() === starter.title.trim()
+  );
 }
 
 export function appendVersionSnapshot(
