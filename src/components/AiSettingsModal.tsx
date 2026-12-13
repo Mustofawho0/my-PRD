@@ -311,18 +311,18 @@ export function AiSettingsModal({
       role='dialog'
       aria-modal='true'
       aria-labelledby='ai-settings-title'
-      className='fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs'
+      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs'
     >
-      <div className='w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden'>
+      <div className='w-full max-w-3xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[90dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden'>
         {/* Header */}
-        <div className='flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800'>
-          <div>
+        <div className='flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800'>
+          <div className='min-w-0'>
             <h2
               id='ai-settings-title'
-              className='text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2'
+              className='text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2'
             >
               <KeyRound
-                className='w-5 h-5 text-teal-700 dark:text-teal-400'
+                className='w-5 h-5 shrink-0 text-teal-700 dark:text-teal-400'
                 aria-hidden='true'
               />
               <span>Pengaturan Provider & Model Cloud AI Gratis</span>
@@ -332,14 +332,14 @@ export function AiSettingsModal({
             type='button'
             onClick={onClose}
             aria-label='Tutup pengaturan AI'
-            className='cursor-pointer p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
             <X className='w-5 h-5' aria-hidden='true' />
           </button>
         </div>
 
         {/* Body */}
-        <div className='p-6 overflow-y-auto space-y-5'>
+        <div className='p-4 sm:p-6 overflow-y-auto space-y-5'>
           {/* Auto-Route Toggle Card */}
           <label className='cursor-pointer flex items-start justify-between gap-4 p-4 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40'>
             <div className='space-y-1'>
@@ -376,7 +376,7 @@ export function AiSettingsModal({
                 <span className='block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-2'>
                   1. Pilih Provider Cloud AI Aktif (Mode Manual)
                 </span>
-                <div className='grid grid-cols-2 sm:grid-cols-5 gap-2'>
+                <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2'>
                   {PROVIDER_LIST.map((prov) => {
                     const isSelected = prov.id === activeProvider;
                     const hasKey =
@@ -644,20 +644,20 @@ export function AiSettingsModal({
                 )}
 
                 {/* Custom Model ID Override */}
-                <div className='flex items-center gap-2 pt-1'>
+                <div className='flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1'>
                   <input
                     type='text'
                     value={customModelManual}
                     onChange={(e) => setCustomModelManual(e.target.value)}
                     placeholder='Atau ketik ID model cloud manual (mis. qwen/qwen3-32b:free)'
                     aria-label='ID model kustom manual'
-                    className='flex-1 px-3 py-1.5 rounded-lg text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                    className='flex-1 min-h-9 px-3 py-1.5 rounded-lg text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
                   />
                   <button
                     type='button'
                     onClick={handleApplyManualModel}
                     disabled={!customModelManual.trim()}
-                    className='cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors'
+                    className='cursor-pointer min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors'
                   >
                     Pakai ID
                   </button>
@@ -754,7 +754,7 @@ export function AiSettingsModal({
         </div>
 
         {/* Footer */}
-        <div className='flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800'>
+        <div className='flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800'>
           <button
             type='button'
             onClick={() =>
@@ -763,13 +763,13 @@ export function AiSettingsModal({
                 : void handleTestConnection()
             }
             disabled={isTesting || !canRunTest}
-            className='cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
             {isTesting ? (
-              <Loader2 className='w-4 h-4 animate-spin' aria-hidden='true' />
+              <Loader2 className='w-4 h-4 shrink-0 animate-spin' aria-hidden='true' />
             ) : (
               <Wifi
-                className='w-4 h-4 text-teal-700 dark:text-teal-400'
+                className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
                 aria-hidden='true'
               />
             )}
@@ -783,9 +783,9 @@ export function AiSettingsModal({
           <button
             type='button'
             onClick={onClose}
-            className='cursor-pointer inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
-            <Sparkles className='w-4 h-4' aria-hidden='true' />
+            <Sparkles className='w-4 h-4 shrink-0' aria-hidden='true' />
             <span>Simpan & Selesai</span>
           </button>
         </div>

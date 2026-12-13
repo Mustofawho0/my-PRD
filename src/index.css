@@ -41,12 +41,14 @@
     font-size: 16px;
     line-height: 1.5;
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
     background-color: var(--color-bg);
     color: var(--color-text);
     margin: 0;
+    overflow-x: clip;
   }
 
   code,
@@ -68,43 +70,71 @@
   }
 }
 
-/* Markdown Rendered PRD Typography */
+/* Markdown Rendered PRD Typography (Mobile-First Responsive) */
 .prd-prose {
   color: inherit;
-  line-height: 1.7;
-  font-size: 0.965rem;
+  line-height: 1.65;
+  font-size: 0.925rem;
+  overflow-wrap: anywhere;
 }
 
 .prd-prose h1 {
-  font-size: 1.875rem;
+  font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.25;
   margin-top: 0;
-  margin-bottom: 1rem;
-  padding-bottom: 0.65rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.55rem;
   border-bottom: 2px solid rgba(13, 148, 136, 0.25);
   letter-spacing: -0.02em;
 }
 
 .prd-prose h2 {
-  font-size: 1.375rem;
+  font-size: 1.2rem;
   font-weight: 700;
   line-height: 1.35;
-  margin-top: 2rem;
-  margin-bottom: 0.75rem;
+  margin-top: 1.65rem;
+  margin-bottom: 0.7rem;
   padding-bottom: 0.35rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.25);
   letter-spacing: -0.01em;
-  scroll-margin-top: 5rem;
+  scroll-margin-top: 7.5rem;
 }
 
 .prd-prose h3 {
-  font-size: 1.125rem;
+  font-size: 1.05rem;
   font-weight: 600;
   line-height: 1.4;
-  margin-top: 1.4rem;
-  margin-bottom: 0.5rem;
-  scroll-margin-top: 5rem;
+  margin-top: 1.25rem;
+  margin-bottom: 0.45rem;
+  scroll-margin-top: 7.5rem;
+}
+
+@media (min-width: 640px) {
+  .prd-prose {
+    line-height: 1.7;
+    font-size: 0.965rem;
+  }
+
+  .prd-prose h1 {
+    font-size: 1.875rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.65rem;
+  }
+
+  .prd-prose h2 {
+    font-size: 1.375rem;
+    margin-top: 2rem;
+    margin-bottom: 0.75rem;
+    scroll-margin-top: 5rem;
+  }
+
+  .prd-prose h3 {
+    font-size: 1.125rem;
+    margin-top: 1.4rem;
+    margin-bottom: 0.5rem;
+    scroll-margin-top: 5rem;
+  }
 }
 
 .prd-prose h4 {
@@ -123,7 +153,14 @@
 .prd-prose ol {
   margin-top: 0.5rem;
   margin-bottom: 1rem;
-  padding-left: 1.5rem;
+  padding-left: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .prd-prose ul,
+  .prd-prose ol {
+    padding-left: 1.5rem;
+  }
 }
 
 .prd-prose ul {
@@ -157,14 +194,24 @@
 
 .prd-prose pre {
   font-family: var(--font-mono);
-  font-size: 0.85rem;
-  padding: 1rem;
+  font-size: 0.8rem;
+  padding: 0.85rem;
   border-radius: 0.65rem;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overflow-wrap: normal;
   background-color: #0f172a;
   color: #e2e8f0;
   margin: 1rem 0;
   border: 1px solid #1e293b;
+}
+
+@media (min-width: 640px) {
+  .prd-prose pre {
+    font-size: 0.85rem;
+    padding: 1rem;
+  }
 }
 
 .prd-prose table {
@@ -172,6 +219,28 @@
   border-collapse: collapse;
   margin: 1.15rem 0;
   font-size: 0.9rem;
+}
+
+@media (max-width: 767px) {
+  .prd-prose table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overflow-wrap: normal;
+    font-size: 0.825rem;
+  }
+
+  .prd-prose th,
+  .prd-prose td {
+    min-width: 8.5rem;
+    padding: 0.5rem 0.65rem;
+  }
+
+  .prd-prose th:first-child,
+  .prd-prose td:first-child {
+    min-width: 5.25rem;
+  }
 }
 
 .prd-prose th,
@@ -222,7 +291,13 @@
     color: #0f172a !important;
   }
 
-  .prd-prose table,
+  .prd-prose table {
+    display: table !important;
+    width: 100% !important;
+    overflow: visible !important;
+    page-break-inside: avoid;
+  }
+
   .prd-prose pre {
     page-break-inside: avoid;
   }

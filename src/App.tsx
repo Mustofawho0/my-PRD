@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BookOpen,
   Check,
+  ChevronDown,
   Cloud,
   CloudOff,
   Columns2,
@@ -148,6 +149,7 @@ export function App() {
 
   const [viewMode, setViewMode] = useState<ViewMode>('preview');
   const [showOutline, setShowOutline] = useState<boolean>(true);
+  const [showMobileOutline, setShowMobileOutline] = useState<boolean>(false);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -1337,49 +1339,245 @@ export function App() {
   return (
     <div className='min-h-screen flex flex-col bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100'>
       {/* Top Navbar */}
-      <header className='no-print sticky top-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-3'>
-        <div className='flex items-center gap-3'>
-          <button
-            type='button'
-            onClick={() => setSidebarOpenMobile((prev) => !prev)}
-            aria-label='Buka daftar dokumen PRD'
-            className='cursor-pointer lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-          >
-            <Menu className='w-5 h-5' aria-hidden='true' />
-          </button>
+      <header className='no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6'>
+        <div className='h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3'>
+          <div className='flex items-center gap-2 sm:gap-3 min-w-0'>
+            <button
+              type='button'
+              onClick={() => setSidebarOpenMobile((prev) => !prev)}
+              aria-expanded={sidebarOpenMobile}
+              aria-label='Buka daftar dokumen PRD'
+              className='cursor-pointer lg:hidden min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            >
+              <Menu className='w-5 h-5' aria-hidden='true' />
+            </button>
 
-          <div className='flex items-center gap-2.5'>
-            <div className='w-9 h-9 rounded-xl bg-teal-700 dark:bg-teal-500 flex items-center justify-center text-white dark:text-slate-950 font-bold'>
-              <FileText className='w-5 h-5' aria-hidden='true' />
-            </div>
-            <div>
-              <div className='flex items-center gap-2'>
-                <span className='font-bold text-sm sm:text-base tracking-tight'>
-                  PRD Studio AI
-                </span>
-                <span className='hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-300'>
-                  Cloud Free AI
-                </span>
+            <div className='flex items-center gap-2 sm:gap-2.5 min-w-0'>
+              <div className='w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl bg-teal-700 dark:bg-teal-500 flex items-center justify-center text-white dark:text-slate-950 font-bold'>
+                <FileText className='w-4 h-4 sm:w-5 sm:h-5' aria-hidden='true' />
+              </div>
+              <div className='min-w-0'>
+                <div className='flex items-center gap-2'>
+                  <span className='font-bold text-sm sm:text-base tracking-tight truncate'>
+                    PRD Studio AI
+                  </span>
+                  <span className='hidden md:inline-block shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-300'>
+                    Cloud Free AI
+                  </span>
+                </div>
               </div>
             </div>
           </div>
+
+          {/* Right Controls */}
+          <div className='flex items-center gap-1.5 sm:gap-2 shrink-0'>
+            {/* Cloud Database & Cross-Device Sync Pill (Tablet/Desktop) */}
+            <button
+              type='button'
+              onClick={() => setIsCloudModalOpen(true)}
+              aria-label='Pengaturan Database Cloud dan Sinkronisasi Perangkat'
+              className={`cursor-pointer hidden sm:inline-flex items-center gap-1.5 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                cloudRuntimeState === 'synced' || cloudRuntimeState === 'syncing'
+                  ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
+                  : cloudRuntimeState === 'offline-fallback'
+                    ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                    : cloudRuntimeState === 'error'
+                      ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/50'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              {cloudRuntimeState === 'syncing' ||
+              cloudRuntimeState === 'checking' ? (
+                <Loader2
+                  className='w-3.5 h-3.5 shrink-0 animate-spin motion-reduce:animate-none'
+                  aria-hidden='true'
+                />
+              ) : cloudRuntimeState === 'synced' ? (
+                <Cloud className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+              ) : cloudRuntimeState === 'offline-fallback' ? (
+                <CloudOff className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+              ) : cloudRuntimeState === 'error' ? (
+                <AlertCircle
+                  className='w-3.5 h-3.5 shrink-0'
+                  aria-hidden='true'
+                />
+              ) : (
+                <Database className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+              )}
+              <span className='hidden xl:inline'>
+                {cloudRuntimeState === 'syncing'
+                  ? 'Menyimpan Cloud...'
+                  : cloudRuntimeState === 'checking'
+                    ? 'Cek Cloud...'
+                    : cloudRuntimeState === 'synced'
+                      ? 'Cloud Tersinkron'
+                      : cloudRuntimeState === 'offline-fallback'
+                        ? 'Offline (Cache)'
+                        : cloudRuntimeState === 'error'
+                          ? 'Cloud Perlu Cek'
+                          : 'DB Lokal (Atur Cloud)'}
+              </span>
+              <span className='xl:hidden'>
+                {cloudRuntimeState === 'synced'
+                  ? 'Cloud'
+                  : cloudRuntimeState === 'syncing'
+                    ? 'Sinkron...'
+                    : 'Cloud DB'}
+              </span>
+            </button>
+
+            {/* Active AI Provider Pill (Tablet/Desktop) */}
+            <button
+              type='button'
+              onClick={() => setIsSettingsOpen(true)}
+              className={`cursor-pointer hidden sm:inline-flex items-center gap-2 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                hasActiveApiKey
+                  ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
+                  : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+              }`}
+            >
+              {aiSettings.autoRoute && hasActiveApiKey ? (
+                <Sparkles className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+              ) : (
+                <KeyRound className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+              )}
+              <span className='truncate max-w-[160px] lg:max-w-[215px]'>
+                {aiSettings.autoRoute && hasActiveApiKey
+                  ? availableCandidates.length > 0
+                    ? `AI Otomatis`
+                    : isSyncingModelsBg
+                      ? 'AI Otomatis (Memuat...)'
+                      : 'AI Otomatis (Siap)'
+                  : `${activeProviderConfig.shortName}: ${(activeModelId || availableCandidates[0]?.modelId || 'Pilih Model').split('/').pop()}`}
+              </span>
+            </button>
+
+            {/* Primary CTA: Generate PRD with AI */}
+            <button
+              type='button'
+              onClick={() => setIsWizardOpen(true)}
+              disabled={isGenerating}
+              className='cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-10 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            >
+              <Wand2 className='w-4 h-4 shrink-0' aria-hidden='true' />
+              <span className='hidden lg:inline'>Buat PRD Baru (AI)</span>
+              <span className='lg:hidden'>Buat AI</span>
+            </button>
+
+            {/* Export Dropdown */}
+            <div className='relative'>
+              <button
+                type='button'
+                disabled={isGenerating}
+                onClick={() => setShowExportMenu((prev) => !prev)}
+                aria-expanded={showExportMenu}
+                aria-label='Menu Ekspor Dokumen PRD'
+                className='cursor-pointer inline-flex items-center justify-center gap-1.5 min-w-10 min-h-10 px-2.5 md:px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+              >
+                <Download className='w-4 h-4 shrink-0' aria-hidden='true' />
+                <span className='hidden md:inline'>Ekspor</span>
+              </button>
+
+              {showExportMenu && activeDoc && (
+                <div className='absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] z-40 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-xl space-y-0.5'>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      exportPrdAsMarkdown(activeDoc);
+                      setShowExportMenu(false);
+                    }}
+                    className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                  >
+                    <FileText
+                      className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
+                      aria-hidden='true'
+                    />
+                    <span>Unduh Markdown (.md)</span>
+                  </button>
+
+                  <button
+                    type='button'
+                    onClick={() => {
+                      exportPrdAsStandaloneHtml(activeDoc);
+                      setShowExportMenu(false);
+                    }}
+                    className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                  >
+                    <FileCode2
+                      className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
+                      aria-hidden='true'
+                    />
+                    <span>Unduh HTML Mandiri (.html)</span>
+                  </button>
+
+                  <button
+                    type='button'
+                    onClick={handlePrintPdf}
+                    className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                  >
+                    <Printer
+                      className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
+                      aria-hidden='true'
+                    />
+                    <span>Cetak / Simpan PDF</span>
+                  </button>
+
+                  <button
+                    type='button'
+                    onClick={handleCopyMarkdown}
+                    className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                  >
+                    {copiedMd ? (
+                      <Check
+                        className='w-4 h-4 shrink-0 text-teal-600'
+                        aria-hidden='true'
+                      />
+                    ) : (
+                      <Copy
+                        className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
+                        aria-hidden='true'
+                      />
+                    )}
+                    <span>{copiedMd ? 'Tersalin!' : 'Salin Teks Markdown'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Theme Toggle */}
+            <button
+              type='button'
+              onClick={() =>
+                setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+              }
+              aria-label={
+                theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'
+              }
+              className='cursor-pointer min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            >
+              {theme === 'dark' ? (
+                <Sun className='w-4 h-4' aria-hidden='true' />
+              ) : (
+                <Moon className='w-4 h-4' aria-hidden='true' />
+              )}
+            </button>
+          </div>
         </div>
 
-        {/* Right Controls */}
-        <div className='flex items-center gap-2'>
-          {/* Cloud Database & Cross-Device Sync Pill */}
+        {/* Mobile Quick Status Row (< 640px): Cloud Sync & AI Settings with readable labels */}
+        <div className='sm:hidden pb-2.5 grid grid-cols-2 gap-2'>
           <button
             type='button'
             onClick={() => setIsCloudModalOpen(true)}
             aria-label='Pengaturan Database Cloud dan Sinkronisasi Perangkat'
-            className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+            className={`cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-9 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border truncate transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
               cloudRuntimeState === 'synced' || cloudRuntimeState === 'syncing'
-                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
+                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200'
                 : cloudRuntimeState === 'offline-fallback'
-                  ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                  ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200'
                   : cloudRuntimeState === 'error'
-                    ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/50'
-                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
             }`}
           >
             {cloudRuntimeState === 'syncing' ||
@@ -1400,9 +1598,9 @@ export function App() {
             ) : (
               <Database className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
             )}
-            <span className='hidden xl:inline'>
+            <span className='truncate'>
               {cloudRuntimeState === 'syncing'
-                ? 'Menyimpan Cloud...'
+                ? 'Menyimpan...'
                 : cloudRuntimeState === 'checking'
                   ? 'Cek Cloud...'
                   : cloudRuntimeState === 'synced'
@@ -1411,25 +1609,17 @@ export function App() {
                       ? 'Offline (Cache)'
                       : cloudRuntimeState === 'error'
                         ? 'Cloud Perlu Cek'
-                        : 'DB Lokal (Atur Cloud)'}
-            </span>
-            <span className='hidden sm:inline xl:hidden'>
-              {cloudRuntimeState === 'synced'
-                ? 'Cloud'
-                : cloudRuntimeState === 'syncing'
-                  ? 'Sinkron...'
-                  : 'Cloud DB'}
+                        : 'Atur Cloud DB'}
             </span>
           </button>
 
-          {/* Active AI Provider Pill */}
           <button
             type='button'
             onClick={() => setIsSettingsOpen(true)}
-            className={`cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+            className={`cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-9 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border truncate transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
               hasActiveApiKey
-                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
-                : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200'
+                : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200'
             }`}
           >
             {aiSettings.autoRoute && hasActiveApiKey ? (
@@ -1437,130 +1627,13 @@ export function App() {
             ) : (
               <KeyRound className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
             )}
-            <span className='hidden sm:inline truncate max-w-[215px]'>
-              {aiSettings.autoRoute && hasActiveApiKey
-                ? availableCandidates.length > 0
-                  ? `AI Otomatis`
-                  : isSyncingModelsBg
-                    ? 'AI Otomatis (Memuat model...)'
-                    : 'AI Otomatis (Siap)'
-                : `${activeProviderConfig.shortName}: ${(activeModelId || availableCandidates[0]?.modelId || 'Pilih Model').split('/').pop()}`}
-            </span>
-            <span className='sm:hidden'>
+            <span className='truncate'>
               {aiSettings.autoRoute && hasActiveApiKey
                 ? 'AI Otomatis'
-                : 'Pengaturan AI'}
+                : hasActiveApiKey
+                  ? activeProviderConfig.shortName
+                  : 'Pengaturan AI'}
             </span>
-          </button>
-
-          {/* Primary CTA: Generate PRD with AI */}
-          <button
-            type='button'
-            onClick={() => setIsWizardOpen(true)}
-            disabled={isGenerating}
-            className='cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
-          >
-            <Wand2 className='w-4 h-4 shrink-0' aria-hidden='true' />
-            <span className='hidden sm:inline'>Buat PRD Baru (AI)</span>
-            <span className='sm:hidden'>Buat AI</span>
-          </button>
-
-          {/* Export Dropdown */}
-          <div className='relative'>
-            <button
-              type='button'
-              disabled={isGenerating}
-              onClick={() => setShowExportMenu((prev) => !prev)}
-              aria-expanded={showExportMenu}
-              aria-label='Menu Ekspor Dokumen PRD'
-              className='cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
-            >
-              <Download className='w-4 h-4' aria-hidden='true' />
-              <span className='hidden md:inline'>Ekspor</span>
-            </button>
-
-            {showExportMenu && activeDoc && (
-              <div className='absolute right-0 mt-2 w-60 z-40 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-xl space-y-0.5'>
-                <button
-                  type='button'
-                  onClick={() => {
-                    exportPrdAsMarkdown(activeDoc);
-                    setShowExportMenu(false);
-                  }}
-                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
-                >
-                  <FileText
-                    className='w-4 h-4 text-teal-700 dark:text-teal-400'
-                    aria-hidden='true'
-                  />
-                  <span>Unduh Markdown (.md)</span>
-                </button>
-
-                <button
-                  type='button'
-                  onClick={() => {
-                    exportPrdAsStandaloneHtml(activeDoc);
-                    setShowExportMenu(false);
-                  }}
-                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
-                >
-                  <FileCode2
-                    className='w-4 h-4 text-teal-700 dark:text-teal-400'
-                    aria-hidden='true'
-                  />
-                  <span>Unduh HTML Mandiri (.html)</span>
-                </button>
-
-                <button
-                  type='button'
-                  onClick={handlePrintPdf}
-                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
-                >
-                  <Printer
-                    className='w-4 h-4 text-teal-700 dark:text-teal-400'
-                    aria-hidden='true'
-                  />
-                  <span>Cetak / Simpan PDF</span>
-                </button>
-
-                <button
-                  type='button'
-                  onClick={handleCopyMarkdown}
-                  className='cursor-pointer w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
-                >
-                  {copiedMd ? (
-                    <Check
-                      className='w-4 h-4 text-teal-600'
-                      aria-hidden='true'
-                    />
-                  ) : (
-                    <Copy
-                      className='w-4 h-4 text-teal-700 dark:text-teal-400'
-                      aria-hidden='true'
-                    />
-                  )}
-                  <span>{copiedMd ? 'Tersalin!' : 'Salin Teks Markdown'}</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Theme Toggle */}
-          <button
-            type='button'
-            onClick={() =>
-              setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-            }
-            aria-label={
-              theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'
-            }
-            className='cursor-pointer p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
-          >
-            {theme === 'dark' ? (
-              <Sun className='w-4 h-4' aria-hidden='true' />
-            ) : (
-              <Moon className='w-4 h-4' aria-hidden='true' />
-            )}
           </button>
         </div>
       </header>
@@ -1571,37 +1644,50 @@ export function App() {
         {sidebarOpenMobile && (
           <div
             onClick={() => setSidebarOpenMobile(false)}
-            className='no-print fixed inset-0 z-30 bg-slate-950/50 lg:hidden'
+            className='no-print fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] lg:hidden'
           />
         )}
 
-        {/* Left Sidebar: LocalStorage PRD Library */}
+        {/* Left Sidebar: Cloud & Local PRD Library */}
         <aside
           aria-label='Daftar Dokumen PRD Tersimpan'
-          className={`no-print fixed lg:sticky top-16 left-0 z-40 lg:z-10 h-[calc(100vh-4rem)] w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform duration-200 ${
+          className={`no-print fixed inset-y-0 left-0 z-50 h-[100dvh] w-[min(19rem,86vw)] lg:sticky lg:top-16 lg:z-10 lg:h-[calc(100vh-4rem)] lg:w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl lg:shadow-none transition-transform duration-200 ${
             sidebarOpenMobile
               ? 'translate-x-0'
               : '-translate-x-full lg:translate-x-0'
           }`}
         >
           <div className='p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5'>
-            <div className='flex items-center justify-between'>
-              <span className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5'>
+            <div className='flex items-center justify-between gap-2'>
+              <span className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5 min-w-0'>
                 <FolderOpen
-                  className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400'
+                  className='w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400'
                   aria-hidden='true'
                 />
-                <span>Dokumen PRD ({documents.length})</span>
+                <span className='truncate'>Dokumen PRD ({documents.length})</span>
               </span>
-              <button
-                type='button'
-                disabled={isGenerating}
-                onClick={handleCreateBlankPrd}
-                className='cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 disabled:opacity-50 transition-colors'
-              >
-                <FilePlus2 className='w-3.5 h-3.5' aria-hidden='true' />
-                <span>Kosong</span>
-              </button>
+              <div className='flex items-center gap-1 shrink-0'>
+                <button
+                  type='button'
+                  disabled={isGenerating}
+                  onClick={() => {
+                    handleCreateBlankPrd();
+                    setSidebarOpenMobile(false);
+                  }}
+                  className='cursor-pointer inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-lg text-xs font-semibold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 disabled:opacity-50 transition-colors'
+                >
+                  <FilePlus2 className='w-3.5 h-3.5' aria-hidden='true' />
+                  <span>Kosong</span>
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setSidebarOpenMobile(false)}
+                  aria-label='Tutup daftar dokumen PRD'
+                  className='cursor-pointer lg:hidden min-w-8 min-h-8 p-1.5 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+                >
+                  <X className='w-4 h-4' aria-hidden='true' />
+                </button>
+              </div>
             </div>
 
             {/* Search */}
@@ -1616,7 +1702,7 @@ export function App() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder='Cari dokumen PRD...'
                 aria-label='Cari dokumen PRD'
-                className='w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                className='w-full pl-8 pr-3 py-2 sm:py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
               />
             </div>
           </div>
@@ -1657,13 +1743,13 @@ export function App() {
                   </button>
 
                   {/* Quick Actions on Hover/Active */}
-                  <div className='flex items-center justify-end gap-1 mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60 opacity-85 group-hover:opacity-100'>
+                  <div className='flex items-center justify-end gap-1.5 mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60 opacity-85 group-hover:opacity-100'>
                     <button
                       type='button'
                       disabled={isGenerating}
                       onClick={() => handleDuplicateDoc(doc)}
                       aria-label={`Duplikasi ${doc.title}`}
-                      className='cursor-pointer p-1 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700 disabled:opacity-50'
+                      className='cursor-pointer p-2 sm:p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700 disabled:opacity-50'
                     >
                       <Files className='w-3.5 h-3.5' aria-hidden='true' />
                     </button>
@@ -1672,7 +1758,7 @@ export function App() {
                       disabled={isGenerating}
                       onClick={() => handleDeleteDoc(doc)}
                       aria-label={`Hapus ${doc.title}`}
-                      className='cursor-pointer p-1 rounded-md text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50'
+                      className='cursor-pointer p-2 sm:p-1.5 rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50'
                     >
                       <Trash2 className='w-3.5 h-3.5' aria-hidden='true' />
                     </button>
@@ -1687,8 +1773,11 @@ export function App() {
             <div className='flex items-center justify-between gap-1.5 text-[11px] text-slate-600 dark:text-slate-400'>
               <button
                 type='button'
-                onClick={() => setIsCloudModalOpen(true)}
-                className='cursor-pointer inline-flex items-center gap-1.5 font-medium text-left hover:text-teal-800 dark:hover:text-teal-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded'
+                onClick={() => {
+                  setSidebarOpenMobile(false);
+                  setIsCloudModalOpen(true);
+                }}
+                className='cursor-pointer inline-flex items-center gap-1.5 py-1 font-medium text-left hover:text-teal-800 dark:hover:text-teal-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded'
               >
                 {cloudRuntimeState === 'synced' ? (
                   <>
@@ -1733,7 +1822,7 @@ export function App() {
                   }
                   disabled={cloudRuntimeState === 'syncing'}
                   aria-label='Sinkronkan dokumen dengan Cloud sekarang'
-                  className='cursor-pointer p-1 rounded-md text-slate-500 hover:text-teal-800 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors'
+                  className='cursor-pointer p-1.5 rounded-lg text-slate-500 hover:text-teal-800 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors'
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${cloudRuntimeState === 'syncing' ? 'animate-spin motion-reduce:animate-none' : ''}`}
@@ -1746,7 +1835,7 @@ export function App() {
               <button
                 type='button'
                 onClick={() => exportWorkspaceBackupJson(documents)}
-                className='cursor-pointer inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors'
+                className='cursor-pointer inline-flex items-center justify-center gap-1 min-h-9 px-2.5 py-2 sm:py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors'
               >
                 <FileJson className='w-3.5 h-3.5' aria-hidden='true' />
                 <span>Backup JSON</span>
@@ -1754,7 +1843,7 @@ export function App() {
               <button
                 type='button'
                 onClick={() => fileInputRef.current?.click()}
-                className='cursor-pointer inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors'
+                className='cursor-pointer inline-flex items-center justify-center gap-1 min-h-9 px-2.5 py-2 sm:py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors'
               >
                 <Upload className='w-3.5 h-3.5' aria-hidden='true' />
                 <span>Impor JSON</span>
@@ -1771,7 +1860,7 @@ export function App() {
         </aside>
 
         {/* Main Workspace Content */}
-        <main className='flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-[1440px] mx-auto w-full space-y-4'>
+        <main className='flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-[1440px] mx-auto w-full space-y-3.5 sm:space-y-4'>
           {/* Instant Prompt-to-PRD Bar (Zero AI Selection Needed) */}
           <form
             onSubmit={handleQuickPromptSubmit}
@@ -1793,25 +1882,25 @@ export function App() {
                 onChange={(e) => setQuickPrompt(e.target.value)}
                 disabled={isGenerating}
                 placeholder='Ketik ide aplikasi di sini untuk langsung membuat PRD (otomatis memakai AI yang tersedia)...'
-                className='w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                className='w-full min-h-10 px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
               />
             </div>
             <div className='flex items-center gap-2 shrink-0'>
               <button
                 type='submit'
                 disabled={isGenerating || !quickPrompt.trim()}
-                className='cursor-pointer flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                className='cursor-pointer flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
               >
-                <Send className='w-3.5 h-3.5' aria-hidden='true' />
+                <Send className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
                 <span>Buat PRD Instan</span>
               </button>
               <button
                 type='button'
                 onClick={() => setIsWizardOpen(true)}
                 disabled={isGenerating}
-                className='cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors'
+                className='cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors'
               >
-                <Wand2 className='w-3.5 h-3.5' aria-hidden='true' />
+                <Wand2 className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
                 <span>Form Detail</span>
               </button>
             </div>
@@ -1951,7 +2040,7 @@ export function App() {
             activeDoc && (
               <>
                 {/* Document Metadata & View Mode Toolbar */}
-                <div className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3'>
+                <div className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3'>
                   <div className='flex-1 min-w-0 space-y-1'>
                     <label htmlFor='active-doc-title' className='sr-only'>
                       Judul Dokumen PRD
@@ -1969,7 +2058,7 @@ export function App() {
                       }
                       className='w-full text-base sm:text-lg font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600 rounded-lg px-1.5 -ml-1.5'
                     />
-                    <div className='flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400'>
+                    <div className='flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400'>
                       <span>
                         {wordStats.words} kata (~{wordStats.readMinutes} mnt
                         baca)
@@ -1977,8 +2066,8 @@ export function App() {
 
                       {activeDoc.modelUsed && (
                         <>
-                          <span>•</span>
-                          <span className='font-mono text-[11px] text-teal-800 dark:text-teal-300'>
+                          <span aria-hidden='true'>•</span>
+                          <span className='font-mono text-[11px] text-teal-800 dark:text-teal-300 break-all sm:break-normal'>
                             {activeDoc.providerUsed}: {activeDoc.modelUsed}
                           </span>
                         </>
@@ -1986,24 +2075,24 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* View Mode Tabs */}
-                  <div className='flex items-center gap-1.5 self-start md:self-center'>
+                  {/* View Mode Tabs & Outline Toggles */}
+                  <div className='w-full md:w-auto flex flex-wrap items-center justify-between md:justify-end gap-2'>
                     <div
                       role='group'
                       aria-label='Mode tampilan dokumen'
-                      className='inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+                      className='flex-1 sm:flex-initial grid grid-cols-2 md:inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
                     >
                       <button
                         type='button'
                         onClick={() => setViewMode('preview')}
                         aria-pressed={viewMode === 'preview'}
-                        className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        className={`cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-8 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                           viewMode === 'preview'
                             ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-2xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
-                        <BookOpen className='w-3.5 h-3.5' aria-hidden='true' />
+                        <BookOpen className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
                         <span>Preview</span>
                       </button>
 
@@ -2011,13 +2100,13 @@ export function App() {
                         type='button'
                         onClick={() => setViewMode('split')}
                         aria-pressed={viewMode === 'split'}
-                        className={`cursor-pointer hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        className={`cursor-pointer hidden md:inline-flex items-center justify-center gap-1.5 min-h-8 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                           viewMode === 'split'
                             ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-2xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
-                        <Columns2 className='w-3.5 h-3.5' aria-hidden='true' />
+                        <Columns2 className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
                         <span>Split</span>
                       </button>
 
@@ -2025,35 +2114,99 @@ export function App() {
                         type='button'
                         onClick={() => setViewMode('editor')}
                         aria-pressed={viewMode === 'editor'}
-                        className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        className={`cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-8 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                           viewMode === 'editor'
                             ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-2xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
-                        <PenSquare className='w-3.5 h-3.5' aria-hidden='true' />
+                        <PenSquare className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
                         <span>Editor</span>
                       </button>
                     </div>
 
                     {viewMode === 'preview' && tocHeadings.length > 0 && (
-                      <button
-                        type='button'
-                        onClick={() => setShowOutline((prev) => !prev)}
-                        aria-pressed={showOutline}
-                        aria-label='Tampilkan atau sembunyikan Daftar Isi'
-                        className={`cursor-pointer hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
-                          showOutline
-                            ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <ListTree className='w-3.5 h-3.5' aria-hidden='true' />
-                        <span>Outline</span>
-                      </button>
+                      <>
+                        {/* Mobile & Tablet Collapsible Outline Toggle */}
+                        <button
+                          type='button'
+                          onClick={() => setShowMobileOutline((prev) => !prev)}
+                          aria-expanded={showMobileOutline}
+                          aria-label='Tampilkan atau sembunyikan Daftar Isi'
+                          className={`cursor-pointer xl:hidden inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                            showMobileOutline
+                              ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <ListTree className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+                          <span>Daftar Isi ({tocHeadings.length})</span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                              showMobileOutline ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden='true'
+                          />
+                        </button>
+
+                        {/* Wide Desktop Sticky Outline Toggle */}
+                        <button
+                          type='button'
+                          onClick={() => setShowOutline((prev) => !prev)}
+                          aria-pressed={showOutline}
+                          aria-label='Tampilkan atau sembunyikan Daftar Isi'
+                          className={`cursor-pointer hidden xl:inline-flex items-center gap-1.5 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                            showOutline
+                              ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <ListTree className='w-3.5 h-3.5' aria-hidden='true' />
+                          <span>Outline</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
+
+                {/* Mobile & Tablet Collapsible Table of Contents */}
+                {viewMode === 'preview' &&
+                  showMobileOutline &&
+                  tocHeadings.length > 0 && (
+                    <nav
+                      aria-label='Daftar Isi Dokumen PRD Mobile'
+                      className='no-print xl:hidden rounded-2xl border border-teal-200 dark:border-teal-900/70 bg-white dark:bg-slate-900 p-3.5 max-h-64 overflow-y-auto shadow-2xs'
+                    >
+                      <div className='flex items-center justify-between gap-2 mb-2'>
+                        <h4 className='text-xs font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300'>
+                          Daftar Isi PRD
+                        </h4>
+                        <button
+                          type='button'
+                          onClick={() => setShowMobileOutline(false)}
+                          className='cursor-pointer text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 px-2 py-1 rounded-md'
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                      <ul className='space-y-1 text-xs'>
+                        {tocHeadings.map((h, index) => (
+                          <li
+                            key={`mobile-${h.id}-${index}`}
+                            className={h.level === 3 ? 'pl-3.5' : ''}
+                          >
+                            <a
+                              href={`#${h.id}`}
+                              onClick={() => setShowMobileOutline(false)}
+                              className='block py-1.5 px-2 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 hover:text-teal-800 dark:hover:text-teal-300 line-clamp-2 transition-colors'
+                            >
+                              {h.text}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </nav>
+                  )}
 
                 {/* AI Co-Pilot Refine Bar */}
                 <AiRefineBar
@@ -2065,9 +2218,9 @@ export function App() {
                 />
 
                 {/* Editor & Preview Grid */}
-                <div className='flex gap-5 items-start'>
+                <div className='flex gap-4 sm:gap-5 items-start'>
                   <div
-                    className={`flex-1 min-w-0 grid gap-5 ${
+                    className={`flex-1 min-w-0 grid gap-4 sm:gap-5 ${
                       viewMode === 'split'
                         ? 'grid-cols-1 md:grid-cols-2'
                         : 'grid-cols-1'
@@ -2075,12 +2228,12 @@ export function App() {
                   >
                     {/* Markdown Editor Pane */}
                     {(viewMode === 'editor' || viewMode === 'split') && (
-                      <div className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col overflow-hidden min-h-[600px]'>
-                        <div className='flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800'>
+                      <div className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col overflow-hidden min-h-[420px] sm:min-h-[600px]'>
+                        <div className='flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800'>
                           <span className='text-xs font-semibold text-slate-700 dark:text-slate-300'>
                             Markdown Editor
                           </span>
-                          <div className='flex flex-wrap gap-1'>
+                          <div className='flex flex-wrap gap-1.5 sm:gap-1'>
                             <button
                               type='button'
                               onClick={() =>
@@ -2099,7 +2252,7 @@ export function App() {
                                   };
                                 })
                               }
-                              className='cursor-pointer px-2 py-1 rounded-md text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-300/70 dark:border-teal-800 text-teal-900 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors'
+                              className='cursor-pointer px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-300/70 dark:border-teal-800 text-teal-900 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors'
                             >
                               Rapikan Penomoran
                             </button>
@@ -2114,7 +2267,7 @@ export function App() {
                                     updatedAt: new Date().toISOString(),
                                   }))
                                 }
-                                className='cursor-pointer px-2 py-1 rounded-md text-[11px] font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors'
+                                className='cursor-pointer px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md text-[11px] font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors'
                               >
                                 {item.label}
                               </button>
@@ -2142,14 +2295,14 @@ export function App() {
                             }))
                           }
                           spellCheck={false}
-                          className='flex-1 w-full p-5 text-xs sm:text-sm font-mono leading-relaxed bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 resize-y min-h-[560px] focus:outline-none'
+                          className='flex-1 w-full p-3.5 sm:p-5 text-xs sm:text-sm font-mono leading-relaxed bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 resize-y min-h-[380px] sm:min-h-[560px] focus:outline-none'
                         />
                       </div>
                     )}
 
                     {/* Rendered PRD Preview Pane */}
                     {(viewMode === 'preview' || viewMode === 'split') && (
-                      <div className='rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 lg:p-10 min-h-[600px] overflow-x-auto'>
+                      <div className='rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-8 lg:p-10 min-h-[360px] sm:min-h-[600px] overflow-x-auto'>
                         <PrdMarkdownPreview
                           markdown={activeDoc.content}
                           reasoningContent={activeDoc.reasoningLog}

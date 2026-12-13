@@ -126,18 +126,18 @@ export function AiGeneratorModal({
       role='dialog'
       aria-modal='true'
       aria-labelledby='ai-wizard-title'
-      className='fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs'
+      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs'
     >
-      <div className='w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden'>
+      <div className='w-full max-w-2xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden'>
         {/* Header */}
-        <div className='flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800'>
-          <div>
+        <div className='flex items-start sm:items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800'>
+          <div className='min-w-0'>
             <h2
               id='ai-wizard-title'
-              className='text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2'
+              className='text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2'
             >
               <Wand2
-                className='w-5 h-5 text-teal-700 dark:text-teal-400'
+                className='w-5 h-5 shrink-0 text-teal-700 dark:text-teal-400'
                 aria-hidden='true'
               />
               <span>Buat Dokumen PRD Baru dengan Cloud AI</span>
@@ -151,14 +151,14 @@ export function AiGeneratorModal({
             type='button'
             onClick={onClose}
             aria-label='Tutup wizard PRD'
-            className='cursor-pointer p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
             <X className='w-5 h-5' aria-hidden='true' />
           </button>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className='p-6 overflow-y-auto space-y-4'>
+        <form onSubmit={handleSubmit} className='p-4 sm:p-6 overflow-y-auto space-y-4'>
           {/* Active AI Provider Banner */}
           <div
             className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border text-xs ${
@@ -375,19 +375,19 @@ export function AiGeneratorModal({
           )}
 
           {/* Footer Submit */}
-          <div className='flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800'>
+          <div className='flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800'>
             <button
               type='button'
               onClick={onClose}
-              className='cursor-pointer px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
+              className='cursor-pointer min-h-10 px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 sm:border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
             >
               Batal
             </button>
             <button
               type='submit'
-              className='cursor-pointer inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+              className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2.5 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
             >
-              <Sparkles className='w-4 h-4' aria-hidden='true' />
+              <Sparkles className='w-4 h-4 shrink-0' aria-hidden='true' />
               <span>Susun PRD Sekarang</span>
             </button>
           </div>

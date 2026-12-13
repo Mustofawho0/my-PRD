@@ -35,29 +35,29 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
             type="button"
             onClick={() => setShowReasoning((prev) => !prev)}
             aria-expanded={showReasoning || isThinking}
-            className="cursor-pointer w-full flex items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-teal-900 dark:text-teal-200 hover:bg-teal-100/60 dark:hover:bg-teal-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+            className="cursor-pointer w-full flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 text-left text-xs font-semibold text-teal-900 dark:text-teal-200 hover:bg-teal-100/60 dark:hover:bg-teal-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center gap-2 min-w-0">
               {isThinking ? (
-                <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin text-teal-700 dark:text-teal-400" aria-hidden="true" />
               ) : (
-                <BrainCircuit className="w-4 h-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                <BrainCircuit className="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
               )}
-              <span>
+              <span className="leading-snug">
                 {isThinking
                   ? 'Model AI sedang menganalisis arsitektur & kebutuhan produk (Reasoning)...'
                   : 'Proses Penalaran Model AI (DeepSeek / Qwen / Gemini Reasoning)'}
               </span>
             </span>
             {showReasoning || isThinking ? (
-              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+              <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
             ) : (
-              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             )}
           </button>
 
           {(showReasoning || isThinking) && hasReasoning && (
-            <div className="px-4 py-3 border-t border-teal-200/70 dark:border-teal-900/60 text-xs text-slate-700 dark:text-slate-300 font-mono whitespace-pre-wrap max-h-56 overflow-y-auto bg-white/70 dark:bg-slate-950/60">
+            <div className="px-3.5 sm:px-4 py-3 border-t border-teal-200/70 dark:border-teal-900/60 text-xs text-slate-700 dark:text-slate-300 font-mono whitespace-pre-wrap break-words max-h-56 overflow-y-auto bg-white/70 dark:bg-slate-950/60">
               {reasoningContent}
             </div>
           )}

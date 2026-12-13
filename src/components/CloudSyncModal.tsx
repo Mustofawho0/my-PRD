@@ -180,14 +180,14 @@ export function CloudSyncModal({
       role='dialog'
       aria-modal='true'
       aria-labelledby='cloud-sync-modal-title'
-      className='fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs'
+      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs'
     >
-      <div className='w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl'>
+      <div className='w-full max-w-2xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[90dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl'>
         {/* Header */}
-        <div className='flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800'>
+        <div className='flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800'>
           <h2
             id='cloud-sync-modal-title'
-            className='text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2'
+            className='text-sm sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 min-w-0'
           >
             <Cloud
               className='w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0'
@@ -199,14 +199,14 @@ export function CloudSyncModal({
             type='button'
             onClick={onClose}
             aria-label='Tutup pengaturan Database Cloud'
-            className='cursor-pointer p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
             <X className='w-5 h-5' aria-hidden='true' />
           </button>
         </div>
 
         {/* Body */}
-        <div className='p-6 overflow-y-auto space-y-5'>
+        <div className='p-4 sm:p-6 overflow-y-auto space-y-5'>
           {/* Live Status Banner */}
           <div
             className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
@@ -439,11 +439,11 @@ export function CloudSyncModal({
                     <span className='text-xs font-bold text-slate-900 dark:text-slate-100'>
                       Kredensial Proyek Supabase (Gratis 500MB)
                     </span>
-                    <div className='flex items-center gap-2'>
+                    <div className='flex flex-wrap items-center gap-2'>
                       <button
                         type='button'
                         onClick={() => setShowSqlBox((prev) => !prev)}
-                        className='cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors'
+                        className='cursor-pointer px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors'
                       >
                         {showSqlBox ? 'Sembunyikan SQL' : 'Lihat Skrip SQL Tabel'}
                       </button>
@@ -451,7 +451,7 @@ export function CloudSyncModal({
                         href='https://supabase.com/dashboard'
                         target='_blank'
                         rel='noopener noreferrer'
-                        className='inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors'
+                        className='inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors'
                       >
                         <span>Buka Supabase</span>
                         <ExternalLink className='w-3 h-3' aria-hidden='true' />
@@ -682,11 +682,11 @@ export function CloudSyncModal({
         </div>
 
         {/* Footer */}
-        <div className='flex flex-wrap items-center justify-end gap-2.5 px-6 py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800'>
+        <div className='flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800'>
           <button
             type='button'
             onClick={onClose}
-            className='cursor-pointer px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer min-h-10 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
             Tutup
           </button>
@@ -694,12 +694,12 @@ export function CloudSyncModal({
             type='button'
             disabled={isBusy}
             onClick={() => void handleSaveAndSync()}
-            className='cursor-pointer inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
           >
             {isBusy ? (
-              <Loader2 className='w-4 h-4 animate-spin motion-reduce:animate-none' aria-hidden='true' />
+              <Loader2 className='w-4 h-4 shrink-0 animate-spin motion-reduce:animate-none' aria-hidden='true' />
             ) : (
-              <Cloud className='w-4 h-4' aria-hidden='true' />
+              <Cloud className='w-4 h-4 shrink-0' aria-hidden='true' />
             )}
             <span>
               {draftConfigured
