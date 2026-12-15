@@ -45,7 +45,7 @@ Baik pada mode Python SDK maupun kompresi deterministik TypeScript/Prompt, kompo
 1. **YAML Frontmatter**: Pisahkan blok `---\n...\n---` di awal file sebelum kompresi dan tempelkan kembali secara utuh.
 2. **Kode, Path & URL**: Blok kode berpagar (```` ```json ... ``` ````, ```` ```ts ... ``` ````), inline code (`` `...` ``), path file, perintah CLI, dan URL.
 3. **Angka & ID Spesifikasi (`force_reserve_digit`)**: Seluruh digit (`0-9`), metrik KPI, SLA/latensi (`p95 < 250 ms`), persentase (`>= 85%`), versi, tanggal, serta ID (`FR-01`, `US-01`, `NFR-01`, `KR-01`).
-4. **Kata Negasi & Batasan Keras (`force_tokens`)**: `tidak`, `jangan`, `bukan`, `tanpa`, `belum`, `dilarang`, `wajib`, `harus`, `not`, `no`, `never`, `without`, `must`, `shall`, serta kata kunci `Given`, `When`, `Then`, `Must Have`, `Tigers`, `Paper Tigers`, `Elephants`.
+4. **Kata Negasi & Batasan Keras (`force_tokens`)**: `tidak`, `jangan`, `bukan`, `tanpa`, `belum`, `dilarang`, `wajib`, `harus`, `not`, `no`, `never`, `without`, `must`, `shall`, serta kata kunci `Given`, `When`, `Then`, `blocked`, `unknown`, `depends_on`, `blocks`.
 5. **Penolakan File Rahasia (`caveman-compress` Safety Refusal)**: Jangan pernah mengompresi atau memodifikasi file kredensial/rahasia (`.env`, API key, token, atau blok `PRIVATE KEY`).
 
 ---

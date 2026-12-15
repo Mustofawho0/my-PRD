@@ -125,16 +125,16 @@ const LOADING_STEPS: Array<{ step: 1 | 2 | 3; label: string }> = [
 
 const QUICK_EDITOR_SNIPPETS = [
   {
-    label: '+ User Story',
-    snippet: `\n### User Story Baru\n- **Sebagai** [peran pengguna],\n- **Saya ingin** [fitur / tindakan],\n- **Sehingga** [manfaat / nilai bisnis].\n\n**Acceptance Criteria:**\n- **Given** [konteks awal]\n- **When** [aksi dilakukan]\n- **Then** [hasil terukur]\n`,
+    label: '+ Kebutuhan & Acceptance',
+    snippet: `\n### Alur Kerja & Kebutuhan Baru\n- **Kebutuhan (REQ-XX):** [hasil yang diwajibkan untuk pelaku tertentu]\n- **Aturan & Validasi:** [batas izin, pengecualian, dan perilaku saat gagal]\n\n**Kriteria Penerimaan Teramati:**\n- Alur normal: [hasil yang dapat diamati pengguna/sistem]\n- Alur gagal: [respons kesalahan & status data yang aman]\n`,
   },
   {
-    label: '+ Tabel KPI',
-    snippet: `\n| Metrik KPI | Baseline | Target MVP | Metode Pengukuran |\n| :--- | :--- | :--- | :--- |\n| Activation Rate | 0% | >= 65% | Analytics Event Tracking |\n`,
+    label: '+ Open Decisions',
+    snippet: `\n| Keputusan Terbuka | Pemilik | Alasan Penting | Rekomendasi |\n| :--- | :--- | :--- | :--- |\n| [Poin belum diputus] | [Nama/Peran] | [Dampak ke scope/rilis] | [Usulan berbasis bukti] |\n`,
   },
   {
-    label: '+ Alur Bisnis',
-    snippet: `\n### Alur Bisnis & Validasi Sistem\n1. **Inisiasi Permintaan**: Pengguna mengisi parameter input pada layar aktif dan mengirimkan permintaan ke layanan aplikasi.\n2. **Validasi & Aturan Bisnis**: Sistem memeriksa kelengkapan data serta otorisasi akses pengguna:\n   - **Apabila Tidak Valid**: Sistem menghentikan transaksi dan menampilkan pesan koreksi spesifik pada kolom terkait.\n   - **Apabila Valid**: Sistem mencatat perubahan data ke database dan meneruskan status keberhasilan.\n3. **Penyelesaian & Konfirmasi**: Antarmuka memperbarui status terbaru dan menampilkan konfirmasi penyelesaian kepada pengguna.\n`,
+    label: '+ Tugas & Dependensi',
+    snippet: `\n| ID Tugas | Outcome Terverifikasi | Dependensi (` + '`depends_on`' + `) | Bukti Selesai |\n| :--- | :--- | :--- | :--- |\n| **T-01** | [Perilaku/hasil yang dapat dibuktikan mandiri] | - | [Hasil uji / verifikasi teramati] |\n`,
   },
 ];
 

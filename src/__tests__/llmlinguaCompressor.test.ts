@@ -16,7 +16,7 @@ import {
 } from '../utils/llmlinguaCompressor';
 import { countH2Sections } from '../utils/prdNormalizer';
 
-describe('LLMLingua × Caveman Hybrid Prompt Compressor & pm-execution Prompts', () => {
+describe('LLMLingua × Caveman Hybrid Prompt Compressor & yysun/project-manager Prompts', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -154,7 +154,7 @@ ${longParagraph('jadwal rilis bertahap')}`;
     expect(compressed.compressedPrompt).toContain('FR-04');
   });
 
-  it('embeds phuryn/pm-skills pm-execution + LLMLingua × Caveman rules in text-only PRD prompts and quick actions', () => {
+  it('embeds yysun/project-manager (brd-writer + project-manager + test-manager) + LLMLingua × Caveman rules in text-only prompts and quick actions', () => {
     const genId = buildPrdGenerationPrompts({
       productName: 'KasirKilat',
       problemAndIdea: 'Aplikasi kasir toko kelontong offline-first dengan sinkronisasi stok otomatis.',
@@ -164,15 +164,18 @@ ${longParagraph('jadwal rilis bertahap')}`;
       depth: 'standard',
       language: 'id',
     });
-    expect(genId.systemPrompt).toContain('PM-EXECUTION');
+    expect(genId.systemPrompt).toContain('YYSUN/PROJECT-MANAGER');
+    expect(genId.systemPrompt).toContain('brd-writer');
+    expect(genId.systemPrompt).toContain('project-manager');
+    expect(genId.systemPrompt).toContain('test-manager');
     expect(genId.systemPrompt).toContain('LLMLINGUA x CAVEMAN LITE');
-    expect(genId.systemPrompt).toContain('MURNI PENJABARAN TEKS & TABEL');
-    expect(genId.systemPrompt).toContain('Tigers');
-    expect(genId.systemPrompt).toContain('Paper Tigers');
-    expect(genId.systemPrompt).toContain('Elephants');
-    expect(genId.systemPrompt).toContain('INVEST');
-    expect(genId.userPrompt).toContain('6-Part Value Proposition');
-    expect(genId.userPrompt).toContain('Why Now');
+    expect(genId.systemPrompt).toContain('MURNI TEKS & TABEL');
+    expect(genId.systemPrompt).toContain('JANGAN MENGARANG FAKTA ATAU ANGKA');
+    expect(genId.systemPrompt).not.toContain('PM-EXECUTION');
+    expect(genId.systemPrompt).not.toContain('PHURYN');
+    expect(genId.systemPrompt).not.toContain('Paper Tigers');
+    expect(genId.userPrompt).toContain('Keputusan Terbuka & Asumsi');
+    expect(genId.userPrompt).toContain('Rencana Delivery, Dependensi & Risiko');
 
     const genEn = buildPrdGenerationPrompts({
       productName: 'SwiftPOS',
@@ -183,20 +186,23 @@ ${longParagraph('jadwal rilis bertahap')}`;
       depth: 'lean',
       language: 'en',
     });
-    expect(genEn.systemPrompt).toContain('PM EXECUTION FRAMEWORK');
+    expect(genEn.systemPrompt).toContain('YYSUN/PROJECT-MANAGER FRAMEWORK');
     expect(genEn.systemPrompt).toContain('LLMLINGUA x CAVEMAN LITE');
     expect(genEn.systemPrompt).toContain('STRICTLY TEXT & TABLES ONLY');
-    expect(genEn.userPrompt).toContain('6-part value proposition');
-    expect(genEn.userPrompt).toContain('Tigers, Paper Tigers, Elephants');
+    expect(genEn.systemPrompt).toContain('NEVER FABRICATE FACTS OR METRICS');
+    expect(genEn.userPrompt).toContain('Brief document structure');
+    expect(genEn.userPrompt).toContain('Open Decisions and Assumptions');
 
     const direct = buildDirectPromptPrdPrompts('Aplikasi manajemen jadwal dokter klinik');
-    expect(direct.systemPrompt).toContain('PM-EXECUTION');
+    expect(direct.systemPrompt).toContain('YYSUN/PROJECT-MANAGER');
     expect(direct.systemPrompt).toContain('LLMLINGUA x CAVEMAN LITE');
 
     const actionIds = QUICK_REFINE_ACTIONS.map((a) => a.id);
     expect(actionIds).toContain('business_flow');
-    expect(actionIds).toContain('premortem');
-    expect(actionIds).toContain('jtbd_okr');
+    expect(actionIds).toContain('delivery_plan');
+    expect(actionIds).toContain('acceptance_qa');
+    expect(actionIds).toContain('risk_impact');
+    expect(actionIds).toContain('review_assessment');
   });
 
   it('adapts prompt pair token size automatically when dispatching to a low-TPM model (Groq 6k TPM)', async () => {

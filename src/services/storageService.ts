@@ -50,7 +50,7 @@ export function createStarterPrdDocument(): PrdDocument {
   return {
     id: 'starter-prd-demo',
     title: 'TaskFlow: Workspace Manajemen Sprint Tim Produk',
-    summary: 'Contoh dokumen PRD terstruktur dengan alur bisnis naratif, User Stories (INVEST), dan KPI terukur.',
+    summary: 'Contoh dokumen spesifikasi kebutuhan & rencana delivery terstruktur dengan alur kerja, kriteria penerimaan, dan risiko.',
     status: 'review',
     providerUsed: 'Template Contoh',
     modelUsed: 'PRD Studio Starter',

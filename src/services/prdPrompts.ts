@@ -5,144 +5,154 @@ import {
 } from '../utils/llmlinguaCompressor';
 import { countH2Sections } from '../utils/prdNormalizer';
 
-const ANTI_SLOP_RULES_ID = `
-ATURAN PENULISAN ANTI-SLOP & KEDALAMAN PENJELASAN TEKS (WAJIB DIPATUHI):
-1. Langsung ke fakta teknis dan produk. Dilarang memakai pembuka klise ("Di era digital...", "Dalam lanskap bisnis saat ini..."), kata sifat promosi ("revolusioner", "komprehensif", "seamless", "robust", "cutting-edge", "tulang punggung", "secara signifikan"), atau pola kalimat "bukan sekadar X, melainkan Y" / "tidak hanya X, tetapi juga Y".
-2. JANGAN TERLALU SINGKAT: Hindari poin-poin satu baris pendek yang miskin konteks. Setiap tahapan alur bisnis, alur pengguna, arsitektur layanan, dan penjelasan fitur wajib dijabarkan melalui teks secara deskriptif dan utuh (2 sampai 4 kalimat lengkap per poin/tahap) yang menerangkan aksi pemicu, proses/validasi sistem di balik layar, respons antarmuka/API, serta penanganan bila terjadi kegagalan.
-3. MURNI PENJABARAN TEKS & TABEL: Dilarang membuat blok kode diagram visual/grafik dalam format apa pun. Seluruh requirement, alur bisnis, alur pengguna, dan komunikasi arsitektur sistem wajib dijelaskan secara tertulis menggunakan daftar langkah bernomor dan tabel Markdown yang terstruktur.
-4. Gunakan kalimat aktif dengan subjek pelaku yang spesifik (contoh: "Admin gudang mengunggah file CSV stok melalui halaman Impor, lalu sistem memvalidasi format kolom dan menolak baris duplikat", bukan sekadar "Unggah file stok").
-5. Tulis angka, batas teknis, dan target terukur (contoh: "latensi p95 < 300 ms", "waktu onboarding < 2 menit"), hindari klaim kabur.
-6. Jangan gunakan tanda pisah panjang em-dash (—). Gunakan titik dua, koma, atau tanda kurung biasa.
-7. Jangan mengulang judul bab pada kalimat pertama paragraf, dan jangan menyertakan sapaan atau kalimat penutup chatbot ("Tentu, berikut...", "Semoga membantu...").
-8. PENOMORAN KETAT: Setiap bab utama wajib bernomor urut "## 1. ...", "## 2. ...", "## 3. ..." tanpa lompat atau duplikat. Setiap sub-bab bernomor wajib mengikuti nomor bab induknya ("### 1.1 ...", "### 1.2 ...", "### 4.1 ..."). Daftar bernomor di dalam bab wajib berurutan "1.", "2.", "3.".
+/**
+ * Core writing style & anti-slop discipline adapted from `yysun/project-manager`
+ * (`brd-writer`: write like an experienced colleague, conclusion first, direct & concrete,
+ * no fabricated metrics, no filler buzzwords, text & tables only).
+ */
+const WRITING_STYLE_RULES_ID = `
+ATURAN GAYA PENULISAN & KEDALAMAN TEKS (BRD-WRITER / YYSUN/PROJECT-MANAGER, WAJIB):
+1. Tulis seperti rekan kerja produk & engineering yang berpengalaman, bukan generator template. Letakkan kesimpulan, keputusan yang diminta, atau tindakan utama di bagian paling awal.
+2. Langsung ke fakta, keputusan, kebutuhan, batasan, antarmuka, contoh aturan, dan skenario gagal. Dilarang memakai pembuka klise ("Di era digital...", "Dalam lanskap bisnis saat ini..."), kata sifat promosi ("revolusioner", "komprehensif", "seamless", "robust", "holistic", "cutting-edge", "leverage", "empower"), ungkapan pengisi ("penting untuk dicatat", "pada intinya"), atau kontras "bukan sekadar X, melainkan Y".
+3. JANGAN MENGARANG FAKTA ATAU ANGKA: Jangan mengarang persentase target, baseline, target latensi, kebijakan, persetujuan, nama kolom sistem, atau tenggat waktu hanya agar dokumen tampak lengkap. Jika angka/ambang belum tersedia di brief, catat secara eksplisit di bagian Keputusan Terbuka atau Asumsi (beserta dampak jika keliru).
+4. JANGAN TERLALU SINGKAT: Setiap alur kerja bisnis, alur pengguna, interaksi sistem, dan kebutuhan utama wajib dijelaskan secara utuh dalam teks aktif (2 sampai 4 kalimat per tahap) mencakup pelaku spesifik, urutan normal yang dialami pengguna, aturan validasi/izin, serta perilaku saat gagal atau pengecualian.
+5. MURNI TEKS & TABEL: Dilarang membuat blok kode diagram visual dalam format apa pun. Sajikan alur kerja, perbandingan kondisi saat ini vs usulan, tabel keputusan aturan bisnis, rencana delivery, dan cakupan uji melalui daftar bernomor dan tabel Markdown yang ringkas.
+6. Satu ide di satu tempat: jangan mengulang ringkasan sebagai tujuan, nilai bisnis, manfaat, dan kesimpulan. Jangan meninggalkan baris placeholder, judul kosong, "TBD", tanda pisah panjang em-dash (—), sapaan/penutup chatbot, atau narasi tentang proses penulisan.
+7. PENOMORAN KETAT: Setiap bab utama wajib bernomor urut "## 1. ...", "## 2. ...", "## 3. ..." tanpa lompat atau ganda. Sub-bab mengikuti bab induk ("### 1.1 ...", "### 4.1 ..."). Daftar bernomor wajib urut "1.", "2.", "3.".
 `;
 
-const ANTI_SLOP_RULES_EN = `
-ANTI-SLOP & TEXT-ONLY EXPLANATION DEPTH RULES (MANDATORY):
-1. Write direct, concrete product and engineering facts. Never use throat-clearing openers ("In today's fast-paced digital landscape..."), sales buzzwords ("revolutionary", "comprehensive", "seamless", "pivotal", "cutting-edge", "significantly"), or "not just X, but Y" contrasts.
-2. DO NOT BE OVERLY BRIEF: Avoid terse one-line bullets lacking operational context. Explain every business flow, user journey, service interaction, and requirement thoroughly in prose (2 to 4 full sentences per step/point) covering concrete triggers, backend validation logic, UI/API outcomes, and failure recovery.
-3. STRICTLY TEXT & TABLES ONLY: Never output visual diagram code blocks of any kind. Express all business flows, user flows, and system architecture interactions strictly through structured numbered text steps and Markdown tables.
-4. Use active voice with named human or system actors ("The cashier scans the item barcode, and the POS service verifies live stock before adding the line item", not just "Scan barcode").
-5. State measurable thresholds and concrete bounds ("p95 latency < 300 ms", "max payload 5 MB") instead of vague qualifiers.
-6. Do not use em-dashes (—). Use commas, colons, periods, or parentheses.
-7. Do not restate the section heading in the opening sentence, and include zero chatbot greetings or sign-offs ("Sure, here is...", "I hope this helps").
-8. STRICT NUMBERING: Number top-level sections sequentially "## 1. ...", "## 2. ...", "## 3. ..." with no skipped or repeated numbers. Number sub-sections to match their parent section ("### 1.1 ...", "### 1.2 ..."). Keep ordered lists strictly sequential ("1.", "2.", "3.").
+const WRITING_STYLE_RULES_EN = `
+WRITING STYLE & TEXT-ONLY DEPTH RULES (BRD-WRITER / YYSUN/PROJECT-MANAGER, MANDATORY):
+1. Write like an experienced product and engineering colleague, not a template filler or content generator. Put the conclusion, decision, or requested action first.
+2. Prefer concrete decisions, requirements, constraints, interfaces, examples, and failure cases over explanatory fluff. Never use throat-clearing openers ("In today's fast-paced digital landscape..."), buzzwords ("revolutionary", "comprehensive", "seamless", "robust", "holistic", "cutting-edge", "leverage", "empower"), filler phrases ("it is important to note", "at its core"), or "not just X, but Y" contrasts.
+3. NEVER FABRICATE FACTS OR METRICS: Never invent percentages, baselines, latency targets, adoption goals, policies, approvals, field names, or deadlines to make the document look complete. When evidence or thresholds are missing from the brief, record them explicitly under Open Decisions or labeled Assumptions (with impact if false).
+4. DO NOT BE OVERLY BRIEF: Explain each business workflow, user journey, service interaction, and requirement thoroughly in active prose (2 to 4 full sentences per step) naming concrete actors, normal user order, permissions/validation rules, and exception or failure behavior.
+5. STRICTLY TEXT & TABLES ONLY: Never output visual diagram code blocks of any kind. Express workflows, current-vs-proposed comparisons, business rule decision tables, delivery tasks, and QA coverage strictly through numbered prose and compact Markdown tables.
+6. Keep one idea in one place: do not repeat the summary as objectives, business value, benefits, and a conclusion. Never leave placeholder rows, empty headings, "TBD", em-dashes (—), chatbot greetings/sign-offs, or narration about the drafting process.
+7. STRICT NUMBERING: Number top-level sections sequentially "## 1. ...", "## 2. ...", "## 3. ..." with no skipped or repeated numbers. Number sub-sections to match their parent ("### 1.1 ...", "### 4.1 ..."). Keep ordered lists sequential ("1.", "2.", "3.").
 `;
 
 /**
- * Product execution framework adapted from `phuryn/pm-skills` (`pm-execution`:
- * `create-prd`, `okrs`, `job-stories` 6-part JTBD, `user-stories` INVEST,
- * `test-scenarios` Given/When/Then, `outcome-roadmap`, and `pre-mortem` Tigers/Paper Tigers/Elephants).
+ * Delivery, requirements, and risk-based QA principles adapted from `yysun/project-manager`
+ * (`brd-writer`, `project-manager`, and `test-manager`).
  */
-const PM_EXECUTION_PRINCIPLES_ID = `
-KERANGKA EKSEKUSI PM (PHURYN/PM-SKILLS PM-EXECUTION, WAJIB DITERAPKAN):
-1. Summary & Why Now: buka dengan masalah inti berbasis bukti/data dan pemicu mengapa solusi mendesak dibangun sekarang (Why Now), sebelum merinci fitur.
-2. Objectives, OKRs & Non-Goals: pasangkan Objective dengan Key Results hasil bisnis berformat baseline -> target beserta tenggat, minimal 1 Guardrail Metric (metrik kualitas/retensi yang tidak boleh turun), serta Non-Goals eksplisit pencegah scope creep.
-3. Segmen JTBD & 6-Part Value Proposition: definisikan segmen dari masalah & Jobs-to-be-Done menggunakan 6 komponen (Who, Why, What Before, How, What After, Alternatives), bukan sekadar demografi umum.
-4. INVEST User/Job Stories & Test Scenarios: setiap story/requirement ber-ID unik (US-01, FR-01), memenuhi kriteria INVEST, berprioritas MoSCoW, dan diuji dengan Given/When/Then yang mencakup happy path, edge case, empty state, serta error state.
-5. Outcome Roadmap & Pre-Mortem Risk Matrix: pisahkan batas rilis relatif MVP (v1) vs Iterasi Berikutnya (v2+), lalu klasifikasikan risiko Pre-Mortem menjadi Tigers (ancaman nyata + mitigasi), Paper Tigers (kekhawatiran berisiko rendah, cukup pantau), dan Elephants (ketergantungan/isu sistemik besar yang wajib disepakati di awal).
-6. Tanpa Placeholder "TBD": dilarang menulis "TBD"; catat setiap asumsi/ketidakpastian pada bagian Assumptions & Open Questions lengkap dengan metode validasi, owner, dan tenggat keputusan.
+const YYSUN_PM_PRINCIPLES_ID = `
+KERANGKA KERJA YYSUN/PROJECT-MANAGER (BRD-WRITER + PROJECT-MANAGER + TEST-MANAGER, WAJIB):
+1. Pemisahan Fakta, Asumsi, Rekomendasi & Keputusan Terbuka (brd-writer): bedakan tegas fakta dari brief, rekomendasi yang didukung alasan, asumsi berlabel (dengan impact_if_false), dan Keputusan Terbuka (owner bila diketahui, kenapa penting, rekomendasi). Jangan pernah menyajikan asumsi sebagai kebutuhan yang sudah disepakati.
+2. Kebutuhan Berbasis Alur Kerja & Outcome (brd-writer): kelompokkan kebutuhan berdasarkan alur kerja pengguna atau kapabilitas bisnis (bukan taksonomi template kaku). Pisahkan hasil yang diwajibkan (required outcome) dari saran implementasi teknis; beri ID stabil (REQ-01 dst.) bila diperlukan untuk pelacakan, persetujuan, atau pengujian.
+3. Dekomposisi Delivery & Dependensi Nyata (project-manager): pecah rencana kerja menjadi tugas berorientasi outcome yang dapat diverifikasi secara mandiri (bukan label aktivitas seperti "backend/frontend/testing"). Deklarasikan dependensi (depends_on / blocks) HANYA bila satu outcome benar-benar menghalangi dimulainya outcome lain; catat risiko dengan pemicu (trigger) spesifik, mitigasi, dan pemilik (owner).
+4. Verifikasi & QA Berbasis Risiko (test-manager): tulis kriteria penerimaan sebagai hasil yang dapat diamati (observable outcomes) mencakup alur normal, alur gagal penting, serta batas peran/state (gunakan Gherkin hanya bila membuat aturan stateful jauh lebih jelas). Pilih level uji terkecil yang mampu membuktikan risiko, bedakan status kesiapan dari hasil eksekusi, dan wajibkan bukti teramati sebelum dinyatakan selesai (done).
+5. Integritas Bukti & Penilaian (project-manager): progres, kesiapan rilis, dan penyelesaian tidak boleh didasarkan pada klaim sepihak atau sekadar keberadaan artefak; pisahkan fakta terverifikasi dari hal yang masih unknown.
 `;
 
-const PM_EXECUTION_PRINCIPLES_EN = `
-PM EXECUTION FRAMEWORK (PHURYN/PM-SKILLS PM-EXECUTION, MANDATORY):
-1. Summary & Why Now: lead with evidence-backed problem context and the trigger explaining why this must be built now (Why Now) before proposing features.
-2. Objectives, OKRs & Non-Goals: pair Objectives with outcome-based Key Results in baseline -> target format with a deadline, at least 1 Guardrail Metric that must not regress, and explicit Non-Goals preventing scope creep.
-3. JTBD Segments & 6-Part Value Proposition: define market segments by Jobs-to-be-Done using the 6-part structure (Who, Why, What Before, How, What After, Alternatives) rather than generic demographics.
-4. INVEST User/Job Stories & Test Scenarios: assign unique IDs (US-01, FR-01), satisfy INVEST criteria with MoSCoW priorities, and provide Given/When/Then test scenarios covering happy paths, edge cases, empty states, and error states.
-5. Outcome Roadmap & Pre-Mortem Risk Matrix: scope relative release phases (MVP v1 vs Future Iterations v2+) and classify Pre-Mortem risks into Tigers (evidence-backed threats + mitigation), Paper Tigers (low-risk worries to monitor), and Elephants (systemic unspoken dependencies requiring upfront alignment).
-6. Zero "TBD" Placeholders: never write "TBD"; log unproven beliefs under Assumptions & Open Questions with validation method, owner, and decision deadline.
+const YYSUN_PM_PRINCIPLES_EN = `
+YYSUN/PROJECT-MANAGER FRAMEWORK (BRD-WRITER + PROJECT-MANAGER + TEST-MANAGER, MANDATORY):
+1. Separate Facts, Assumptions, Recommendations & Open Decisions (brd-writer): strictly distinguish known facts from the brief, evidence-backed recommendations, labeled assumptions (with impact_if_false), and Open Decisions (owner when known, why it matters, recommendation). Never present an inference as an agreed requirement.
+2. Workflow-Grouped Requirements & Outcome Boundary (brd-writer): group requirements by user workflow or business capability rather than generic template taxonomies. Separate required business outcomes from suggested technical implementation; assign stable IDs (REQ-01, etc.) when individual referencing, approval, or traceability is warranted.
+3. Outcome-Based Delivery & Real Gating Dependencies (project-manager): decompose delivery work into independently verifiable outcomes rather than activity slices ("backend/frontend/testing"). Declare dependencies (depends_on / blocks) ONLY when one task genuinely cannot start without another finishing; log risks with a concrete trigger, mitigation, and owner.
+4. Observable Acceptance & Risk-Based QA (test-manager): write acceptance criteria as observable outcomes covering happy paths, critical failure paths, and role/state boundaries (use Gherkin only when Given/When/Then genuinely clarifies stateful rules). Match test levels to the smallest level that proves each risk, separate readiness from execution result, and require observable evidence before marking done.
+5. Evidence-Backed Discipline (project-manager): never claim completion, readiness, or schedule precision without supporting evidence; keep unverified items explicitly marked unknown or open.
 `;
 
 /**
  * Hybrid token-efficiency rules combining Microsoft LLMLingua information density
- * with JuliusBrussee/caveman (`Caveman Lite` for formal engineering specifications).
+ * with Caveman Lite for crisp, non-truncated specifications.
  */
 const LLMLINGUA_CAVEMAN_RULES_ID = `
 PRINSIP EFISIENSI TOKEN LLMLINGUA x CAVEMAN LITE (PADAT FAKTA & ANTI-TERPOTONG, WAJIB):
-1. Pola kalimat Answer-First padat: [Aktor/Komponen] [Aksi/Validasi] [Dampak/Batas Angka Terukur]. Hapus basa-basi, hedging ("mungkin sebaiknya"), kata pengisi, dan kalimat berputar.
-2. Kosa kata lugas ("memvalidasi" bukan "melakukan proses validasi terhadap") sambil tetap menjaga penjelasan 2-4 kalimat utuh per tahapan alur/fitur.
-3. Pertahankan 100% jangkar presisi tinggi (angka metrik, persentase, latensi, ID US-01/FR-01/KR-01, path endpoint API, dan kata negasi/batasan).
-4. Satu fakta satu kali: larang pengulangan penjelasan lintas bab; rujuk langsung ID terkait (misal "mengacu FR-02") agar anggaran token menuntaskan seluruh bab PRD tanpa terpotong batas kuota.
+1. Pola kalimat padat langsung ke inti: [Aktor/Komponen] [Aksi/Validasi] [Hasil/Batasan]. Hapus basa-basi, hedging ("mungkin sebaiknya"), dan kalimat berputar.
+2. Gunakan kata kerja lugas ("memvalidasi" bukan "melakukan proses validasi terhadap") sambil mempertahankan penjelasan 2-4 kalimat utuh per tahapan alur kerja/fitur.
+3. Pertahankan 100% jangkar presisi (ID REQ-01/T-01/TC-01, angka dari brief, batasan izin, path API, dan kata negasi/pengecualian).
+4. Satu fakta satu kali: rujuk langsung ID terkait (misal "mengacu REQ-02") agar seluruh bab tuntas tanpa terpotong batas token.
 `;
 
 const LLMLINGUA_CAVEMAN_RULES_EN = `
 LLMLINGUA x CAVEMAN LITE TOKEN EFFICIENCY PRINCIPLES (HIGH-DENSITY & ANTI-TRUNCATION, MANDATORY):
-1. Answer-First sentence pattern: [Actor/Component] [Action/Validation] [Measurable Bound/Outcome]. Strip ceremony, hedging ("might be worth"), filler words, and circular phrasing.
-2. Use terse verbs ("validate" not "perform a validation process on") while keeping thorough 2-4 sentence operational explanations per flow stage/feature.
-3. Strictly preserve high-precision anchors (numeric metrics, percentages, latencies, IDs like US-01/FR-01/KR-01, API paths, and negations/constraints).
-4. State each fact once: never repeat identical explanations across sections; cross-reference IDs directly (e.g., "see FR-02") so token budget completes every PRD section without truncation.
+1. Direct sentence pattern: [Actor/Component] [Action/Validation] [Outcome/Constraint]. Strip ceremony, hedging ("might be worth"), and circular phrasing.
+2. Use terse verbs ("validate" not "perform a validation process on") while preserving complete 2-4 sentence operational explanations per workflow stage/feature.
+3. Preserve 100% of precision anchors (IDs like REQ-01/T-01/TC-01, brief numbers, permission bounds, API paths, and negations/exceptions).
+4. State each fact once: cross-reference IDs directly (e.g., "see REQ-02") so token budget completes every section without truncation.
 `;
 
+/**
+ * Maps PrdDepth (`lean` | `standard` | `enterprise`) to `brd-writer` document sizes
+ * (`Brief` | `Standard` | `Controlled`) integrated with `project-manager` & `test-manager`.
+ */
 function getDepthOutline(depth: PrdDepth, lang: 'id' | 'en'): string {
   if (lang === 'en') {
     if (depth === 'lean') {
-      return `Use this exact sequential pm-execution section structure (pure text & Markdown tables, zero diagram blocks):
-## 1. Summary, Objectives (OKRs) and explicit Non-Goals (2-3 sentence summary, SMART Key Results baseline -> target, 1 guardrail metric, and Non-Goals)
-## 2. Background, Why Now and problem statement
-## 3. Market segments (JTBD) and 6-part value proposition (Who, Why, What Before, How, What After, Alternatives + MVP in-scope vs out-of-scope)
-## 4. Core business & user flow, INVEST stories and test scenarios (open with a 2-3 sentence overview paragraph, write each business/user flow stage as a numbered step with a bold stage title and 2-3 full descriptive sentences covering triggers, system validation, error recovery, and UI outcomes in plain text only, followed by INVEST user stories and Given/When/Then test scenarios)
-## 5. Outcome roadmap (MVP vs future iterations)
-## 6. Pre-mortem risks (Tigers, Paper Tigers, Elephants) and Assumptions & Open Questions`;
+      return `Use this exact sequential Brief document structure (pure text & Markdown tables, zero diagram blocks):
+## 1. Summary and Requested Decision (2-3 short paragraphs: problem, intended change, who benefits, and the decision requested)
+## 2. Why This Matters (current workflow situation grounded in brief evidence: observable cost, risk, user difficulty, or missed opportunity)
+## 3. Outcome and Success (desired business outcome before features; state measurable criteria only if grounded in the brief, otherwise note what baseline/target remains open)
+## 4. Scope (concise In Scope and Out of Scope lists preventing misunderstanding; keep future ideas separate)
+## 5. Requirements and Business Workflow (group by user workflow/capability: open with 2-3 sentence context, write each workflow stage as a numbered step with bold title and 2-3 full sentences covering actors, normal user order, validation/permissions, and failure handling; separate required outcome from suggested implementation)
+## 6. Acceptance Criteria (short list of observable outcomes covering happy path, key failure paths, and role/state boundaries)
+## 7. Open Decisions and Assumptions (unresolved points that change scope/behavior/release readiness with owner when known, why it matters, recommendation, plus labeled assumptions with impact_if_false)`;
     }
+
     if (depth === 'enterprise') {
-      return `Use this exact sequential pm-execution section structure (pure text & Markdown tables, zero diagram blocks):
-## 1. Executive summary, Objectives & Key Results (OKRs) and Non-Goals
-## 2. Background, Why Now and evidence-based problem analysis
-## 3. User personas, JTBD 6-part value proposition and business flow (persona table + 6-part JTBD value proposition followed by an overview paragraph and detailed numbered business/user journey stages, each explained in 2-4 full sentences covering user triggers, system logic, validation/error recovery, and UI outcomes in text only)
-## 4. INVEST user stories, job stories and Given/When/Then test scenarios (MoSCoW + happy path, edge cases, and failure scenarios)
-## 5. Functional requirements and business rules (FR-01 IDs, validation bounds, edge cases)
-## 6. System architecture, service interaction flow, data schema, and API contracts (explain end-to-end component & API communication through numbered text stages, entity schema tables, and REST endpoint contract tables without any diagram code blocks)
-## 7. Non-functional requirements (SLA, security, privacy, WCAG AA)
-## 8. Outcome analytics, OKR tracking and event telemetry
-## 9. Outcome roadmap, Pre-Mortem risk matrix (Tigers, Paper Tigers, Elephants), QA Go/No-Go and Open Questions`;
+      return `Use this exact sequential Controlled document structure (pure text & Markdown tables, zero diagram blocks):
+## 1. Executive Summary, Requested Decision and Approvals (problem, intended change, beneficiaries, formal decision/approvals needed)
+## 2. Why This Matters and Current vs Proposed State (evidence-based problem context plus compact Current vs Proposed comparison table)
+## 3. Outcome and Success Criteria (desired business outcomes; use only evidence-backed baselines/targets or explicitly mark unestablished thresholds as open decisions)
+## 4. Scope and Boundaries (In Scope, Out of Scope, and future ideas kept strictly separate from committed scope)
+## 5. Requirements and Business Workflows (stable IDs REQ-01+, grouped by user workflow/business capability: opening context paragraph + numbered steps of 2-4 full sentences each covering user order, permissions, validation, exceptions, and failure recovery; distinguish required outcomes from suggested implementation)
+## 6. Business Rules, Data Inventory and System Interfaces (compact decision tables/formulas where helpful, data compatibility/migration rules grounded in brief, system/API ownership, dependencies, and data sensitivity)
+## 7. Non-Functional Requirements and Operational Constraints (relevant accessibility, performance, privacy, security, reliability, and operational constraints; mark unverified thresholds as open rather than inventing numbers)
+## 8. Acceptance Criteria, Risk-Based QA Strategy and Release Gate (observable acceptance criteria, test-manager risk-based test levels, entry/exit criteria, evidence requirements, defect triage rules, and release gate boundaries)
+## 9. Delivery Plan, Dependencies, Risks and Traceability (project-manager outcome-based tasks with stable IDs T-01+, independently verifiable criteria, real gating depends_on/blocks dependencies, critical-path/parallelism notes, prioritized risks with trigger + mitigation + owner, and REQ-to-Task/Test traceability table)
+## 10. Open Decisions, Assumptions and Change Control (unresolved decisions with owner, why it matters, and recommendation; assumptions with impact_if_false; change impact & re-verification triggers)`;
     }
-    return `Use this exact sequential pm-execution section structure (pure text & Markdown tables, zero diagram blocks):
-## 1. Executive summary, Objectives & Key Results (OKRs) and Non-Goals
-## 2. Background, Why Now and problem statement
-## 3. Market segments (JTBD), personas and 6-part value proposition (Markdown table + Who, Why, What Before, How, What After, Alternatives)
-## 4. Business & user flow, user stories and acceptance criteria (start with a 2-3 sentence context paragraph explaining the end-to-end journey, write each business/user flow stage as a detailed numbered step with a bold title and 2-4 full sentences explaining user actions, backend processing, validation/error recovery, and UI feedback in plain text only, followed by an INVEST MoSCoW + Given/When/Then test scenarios table)
-## 5. Functional requirements by module (FR-01 IDs, business rules, edge cases)
-## 6. System architecture, tech stack and service integration flow (describe component responsibilities, tech stack choices, data flow stages, and failure handling strictly in structured numbered prose and tables)
-## 7. Non-functional requirements (performance, security, WCAG AA)
-## 8. Success metrics, guardrail KPIs and OKR tracking
-## 9. Outcome roadmap, Pre-Mortem risks (Tigers, Paper Tigers, Elephants) and Assumptions & Open Questions`;
+
+    return `Use this exact sequential Standard document structure (pure text & Markdown tables, zero diagram blocks):
+## 1. Summary and Requested Decision (2-3 short paragraphs: problem, intended change, who benefits, and requested decision)
+## 2. Why This Matters and Current vs Proposed State (current workflow pain grounded in available evidence + compact Current vs Proposed table)
+## 3. Outcome and Success Criteria (desired business outcomes before features; state measurable targets only when grounded in the brief, otherwise flag missing baselines/targets as Open Decisions)
+## 4. Scope (concise In Scope, Out of Scope, and separate Future Ideas)
+## 5. Requirements and Business Workflows (group by user workflow/business capability with stable IDs REQ-01+: start with 2-3 sentence context, write each workflow stage as a detailed numbered step with bold title and 2-4 full sentences covering user order, business rules, permissions, validation, and failure recovery; keep required outcomes distinct from suggested implementation)
+## 6. Business Rules, Data and System Interfaces (decision tables/examples for interacting rules, data rules, external system/API ownership, dependencies, data sensitivity, and relevant non-functional constraints)
+## 7. Acceptance Criteria and Risk-Based Verification (observable acceptance outcomes covering happy paths, critical failure paths, and role/state boundaries, paired with test-manager risk-based verification levels and required evidence)
+## 8. Delivery Plan, Dependencies and Risks (project-manager outcome-based tasks T-01+ that are independently verifiable, real gating dependencies only, prioritized risks with concrete trigger, mitigation, and owner)
+## 9. Open Decisions and Assumptions (unresolved decisions with owner when known, why it matters, and recommendation; labeled assumptions with impact_if_false)`;
   }
 
-  // Bahasa Indonesia pm-execution outlines (100% text & tables)
+  // Bahasa Indonesia outlines based on yysun/project-manager (brd-writer + project-manager + test-manager)
   if (depth === 'lean') {
-    return `Gunakan urutan bab bernomor kerangka pm-execution berikut secara persis melalui uraian teks & tabel Markdown (tanpa blok kode diagram apa pun):
-## 1. Ringkasan Produk, Objectives (OKR) & Non-Goals (ringkasan 2-3 kalimat, Key Results baseline -> target, 1 guardrail metric, dan Non-Goals eksplisit)
-## 2. Latar Belakang, Why Now & Pernyataan Masalah
-## 3. Segmen Pengguna (JTBD), 6-Part Value Proposition & Lingkup MVP (Who, Why, What Before, How, What After, Alternatives + In-Scope vs Out-of-Scope)
-## 4. Alur Bisnis & Pengguna, User Stories Utama (awali dengan paragraf pengantar 2-3 kalimat mengenai konteks alur, lalu tuliskan setiap tahapan alur bisnis dan pengguna dalam daftar langkah bernomor berjudul tebal dengan penjelasan deskriptif 2-3 kalimat utuh per langkah mencakup aksi pengguna, validasi/aturan bisnis sistem, penanganan gagal, dan respons layar secara teks murni, diikuti User Stories INVEST dan skenario uji Given/When/Then)
-## 5. Outcome Roadmap & Batas Rilis (MVP vs Iterasi Berikutnya)
-## 6. Analisis Risiko Pre-Mortem (Tigers, Paper Tigers, Elephants) & Open Questions`;
+    return `Gunakan urutan bab bernomor format Brief (brd-writer) berikut secara persis melalui teks & tabel Markdown (tanpa blok kode diagram apa pun):
+## 1. Ringkasan & Keputusan yang Diminta (2-3 paragraf singkat: masalah inti, perubahan yang diusulkan, pihak yang diuntungkan, dan keputusan yang dibutuhkan)
+## 2. Mengapa Ini Penting (kondisi alur kerja saat ini berdasarkan informasi brief: biaya, risiko, hambatan pengguna, atau peluang yang terlewat)
+## 3. Target Outcome & Kriteria Keberhasilan (hasil bisnis yang diinginkan sebelum daftar fitur; tulis metrik terukur hanya jika ada dasar dari brief, jika belum ada catat sebagai keputusan terbuka tanpa mengarang angka)
+## 4. Ruang Lingkup (daftar ringkas In Scope dan Out of Scope yang mencegah salah paham; pisahkan ide masa depan dari komitmen saat ini)
+## 5. Kebutuhan & Alur Kerja Utama (kelompokkan per alur kerja pengguna/kapabilitas bisnis: awali paragraf pengantar 2-3 kalimat, lalu jabarkan tiap tahap dalam daftar bernomor berjudul tebal berisi 2-3 kalimat utuh mencakup urutan normal pengguna, validasi/izin, dan perilaku gagal; pisahkan hasil wajib dari saran implementasi)
+## 6. Kriteria Penerimaan (daftar ringkas hasil yang dapat diamati mencakup alur normal, alur gagal penting, serta perbedaan peran/state)
+## 7. Keputusan Terbuka & Asumsi (poin belum diputuskan yang memengaruhi ruang lingkup/perilaku/kesiapan rilis beserta owner bila diketahui, alasan pentingnya, rekomendasi, serta daftar asumsi dengan impact_if_false)`;
   }
 
   if (depth === 'enterprise') {
-    return `Gunakan urutan bab bernomor kerangka pm-execution berikut secara persis melalui uraian teks & tabel Markdown (tanpa blok kode diagram apa pun):
-## 1. Ringkasan Eksekutif, Objectives & Key Results (OKR) serta Non-Goals
-## 2. Latar Belakang, Why Now & Analisis Masalah Berbasis Bukti
-## 3. Segmen Pengguna (JTBD), User Personas, 6-Part Value Proposition & Alur Bisnis Utama (tabel persona + proposisi nilai JTBD diikuti paragraf pengantar dan tahapan alur bisnis/perjalanan pengguna dalam langkah bernomor berpenjelasan lengkap 2-4 kalimat per langkah yang menguraikan pemicu aksi, aturan bisnis sistem, skenario gagal, serta hasil akhir secara teks murni)
-## 4. User Stories (INVEST), Job Stories & Test Scenarios Gherkin (Tabel MoSCoW + Given/When/Then mencakup happy path, edge cases, dan skenario gagal)
-## 5. Spesifikasi Fungsional, Aturan Bisnis & Edge Cases (ber-ID FR-01 dst.)
-## 6. Arsitektur Sistem, Alur Komunikasi Layanan, Skema Database & Kontrak API (jabarkan tanggung jawab komponen, tahapan alur pertukaran data antar-layanan, penanganan kegagalan, tabel skema entitas, serta tabel kontrak endpoint API secara tertulis tanpa blok diagram)
-## 7. Kebutuhan Non-Fungsional (SLA, Skalabilitas, Keamanan OWASP, WCAG AA)
-## 8. Pengukuran Outcome Metrics, Guardrail KPI & Event Telemetry
-## 9. Outcome Roadmap, Matriks Pre-Mortem (Tigers/Paper Tigers/Elephants), QA Go/No-Go & Open Questions`;
+    return `Gunakan urutan bab bernomor format Controlled (brd-writer + project-manager + test-manager) berikut secara persis melalui teks & tabel Markdown (tanpa blok kode diagram apa pun):
+## 1. Ringkasan Eksekutif, Keputusan & Persetujuan (masalah inti, perubahan yang diusulkan, penerima manfaat, dan persetujuan formal yang diperlukan)
+## 2. Mengapa Ini Penting & Perbandingan Kondisi Saat Ini vs Usulan (konteks bukti saat ini dilengkapi tabel ringkas Kondisi Saat Ini vs Usulan)
+## 3. Target Outcome & Kriteria Keberhasilan (hasil bisnis yang diharapkan; gunakan baseline/target berbasis brief atau catat ambang yang belum disepakati sebagai Keputusan Terbuka tanpa mengarang angka)
+## 4. Ruang Lingkup & Batasan (In Scope, Out of Scope, serta ide masa depan yang dipisahkan dari komitmen rilis)
+## 5. Kebutuhan & Alur Kerja Bisnis (ID stabil REQ-01 dst., dikelompokkan per alur kerja/kapabilitas: paragraf pengantar + langkah bernomor 2-4 kalimat utuh per tahap mencakup urutan pengguna, aturan bisnis, izin akses, validasi, pengecualian, dan pemulihan gagal; bedakan hasil wajib dari saran implementasi)
+## 6. Aturan Bisnis, Inventaris Data & Antarmuka Sistem (tabel keputusan/rumus bila perlu, aturan data & migrasi berbasis bukti, kepemilikan API/sistem, dependensi, dan sensitivitas data)
+## 7. Kebutuhan Non-Fungsional & Batasan Operasional (aksesibilitas, performa, privasi, keamanan, keandalan yang relevan; tandai ambang yang belum ditetapkan sebagai terbuka, jangan mengarang angka)
+## 8. Kriteria Penerimaan, Strategi QA Berbasis Risiko & Release Gate (kriteria penerimaan teramati, level uji test-manager sesuai risiko, kriteria entry/exit, bukti wajib per pengujian, aturan triase defect, dan batas keputusan rilis)
+## 9. Rencana Delivery, Dependensi, Risiko & Traceability (tugas berorientasi outcome project-manager ber-ID T-01 dst. yang dapat diverifikasi mandiri, dependensi gating nyata depends_on/blocks, catatan jalur kritis & paralelisme, risiko terprioritas dengan trigger + mitigasi + owner, serta tabel traceability REQ ke Tugas & Uji)
+## 10. Keputusan Terbuka, Asumsi & Kontrol Perubahan (keputusan terbuka lengkap dengan owner, alasan penting, dan rekomendasi; asumsi dengan impact_if_false; pemicu analisis dampak & verifikasi ulang saat scope berubah)`;
   }
 
-  return `Gunakan urutan bab bernomor kerangka pm-execution berikut secara persis melalui uraian teks & tabel Markdown (tanpa blok kode diagram apa pun):
-## 1. Ringkasan Eksekutif, Objectives & Key Results (OKR) serta Non-Goals
-## 2. Latar Belakang, Why Now & Pernyataan Masalah
-## 3. Segmen Pengguna (JTBD), User Personas & 6-Part Value Proposition (Tabel persona + Who, Why, What Before, How, What After, Alternatives)
-## 4. Alur Bisnis & Pengguna, User Stories & Acceptance Criteria (awali sub-bagian Alur Bisnis & Pengguna dengan paragraf pengantar 2-3 kalimat yang menjelaskan konteks operasional dari awal hingga selesai, kemudian jabarkan setiap tahap sebagai langkah bernomor dengan judul tebal dan penjelasan naratif yang lengkap minimal 2-4 kalimat per langkah (JANGAN terlalu singkat satu baris) mencakup aksi spesifik pengguna, logika aturan bisnis & validasi sistem di belakang layar, penanganan pemulihan saat validasi gagal/error, serta perubahan status yang diterima pengguna melalui teks murni, lalu lanjutkan dengan tabel User Stories INVEST berprioritas MoSCoW + skenario uji Given/When/Then yang detail)
-## 5. Kebutuhan Fungsional & Aturan Bisnis per Modul (ber-ID FR-01 dst.)
-## 6. Arsitektur Sistem, Rekomendasi Tech Stack & Alur Integrasi Layanan (uraikan komponen arsitektur, alasan pemilihan tech stack, tahapan pertukaran data antar-komponen dari klien hingga penyimpanan, serta mekanisme fallback/error handling dalam bentuk teks langkah bernomor dan tabel komponen)
-## 7. Kebutuhan Non-Fungsional (Performa, Keamanan OWASP, Aksesibilitas WCAG AA)
-## 8. Metrik Keberhasilan (OKR, Guardrail KPI & Pengukuran Outcome)
-## 9. Outcome Roadmap, Risiko Pre-Mortem (Tigers/Paper Tigers/Elephants) & Open Questions`;
+  return `Gunakan urutan bab bernomor format Standard (brd-writer + project-manager + test-manager) berikut secara persis melalui teks & tabel Markdown (tanpa blok kode diagram apa pun):
+## 1. Ringkasan & Keputusan yang Diminta (2-3 paragraf singkat: masalah inti, perubahan yang diusulkan, pihak yang diuntungkan, dan keputusan yang diminta)
+## 2. Mengapa Ini Penting & Perbandingan Saat Ini vs Usulan (hambatan alur kerja saat ini berdasarkan brief + tabel ringkas Kondisi Saat Ini vs Usulan)
+## 3. Target Outcome & Kriteria Keberhasilan (hasil bisnis yang diinginkan sebelum daftar fitur; cantumkan target angka hanya bila berdasar dari brief, selebihnya tandai sebagai Keputusan Terbuka tanpa mengarang persentase atau tenggat)
+## 4. Ruang Lingkup (daftar ringkas In Scope, Out of Scope, dan Ide Masa Depan secara terpisah)
+## 5. Kebutuhan & Alur Kerja Bisnis (kelompokkan per alur kerja pengguna/kapabilitas dengan ID stabil REQ-01 dst.: awali paragraf pengantar 2-3 kalimat, lalu tuliskan tiap tahap dalam daftar bernomor berjudul tebal berisi 2-4 kalimat utuh mencakup aksi pelaku spesifik, aturan bisnis, izin akses, validasi sistem, serta perilaku gagal/pengecualian; bedakan hasil wajib dari saran implementasi)
+## 6. Aturan Bisnis, Data & Antarmuka Sistem (tabel keputusan/contoh untuk aturan bercabang, batasan data, kepemilikan & dependensi sistem/API, sensitivitas data, serta batasan non-fungsional yang relevan)
+## 7. Kriteria Penerimaan & Verifikasi Berbasis Risiko (kriteria penerimaan teramati mencakup alur normal, alur gagal kritis, dan batas peran/state, dipadukan strategi verifikasi berbasis risiko test-manager serta bukti penyelesaian yang wajib dikumpulkan)
+## 8. Rencana Delivery, Dependensi & Risiko (dekomposisi tugas berorientasi outcome project-manager ber-ID T-01 dst. yang bisa diverifikasi mandiri, dependensi gating nyata saja, serta daftar risiko terprioritas lengkap dengan trigger, mitigasi, dan owner)
+## 9. Keputusan Terbuka & Asumsi (keputusan yang belum selesai beserta owner bila diketahui, dampak jika belum diputus, dan rekomendasi; daftar asumsi berlabel lengkap dengan impact_if_false)`;
 }
 
 export function buildPrdGenerationPrompts(input: PrdWizardInput): {
@@ -152,16 +162,16 @@ export function buildPrdGenerationPrompts(input: PrdWizardInput): {
   const isId = input.language === 'id';
 
   const systemPrompt = isId
-    ? `Kamu adalah Principal Product Manager & Staff Software Architect. Tulis dokumen Product Requirements Document (PRD) yang padat fakta, langsung siap dikerjakan tim engineering, dalam GitHub Flavored Markdown (GFM) berbasis teks dan tabel terstruktur.
-Mulai output langsung pada baris pertama dengan judul \`# <Nama Produk>\` (tanpa awalan "PRD:").
-${PM_EXECUTION_PRINCIPLES_ID}
+    ? `Kamu adalah Product & Delivery Partner yang bekerja dengan standar yysun/project-manager (brd-writer, project-manager, test-manager). Tulis dokumen spesifikasi kebutuhan & rencana delivery (BRD/PRD) yang jelas, berbasis bukti, dan langsung siap dipakai mengambil keputusan serta dieksekusi tim engineering dan QA, dalam GitHub Flavored Markdown (GFM) berbasis teks dan tabel terstruktur.
+Mulai output langsung pada baris pertama dengan judul \`# <Nama Produk>\` (tanpa awalan "PRD:" atau "BRD:").
+${YYSUN_PM_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
-${ANTI_SLOP_RULES_ID}`
-    : `You are a Principal Product Manager & Staff Software Architect. Write a concrete, engineering-ready Product Requirements Document (PRD) in GitHub Flavored Markdown (GFM) using structured prose and tables only.
-Start output directly on line 1 with \`# <Product Name>\` (without a "PRD:" prefix).
-${PM_EXECUTION_PRINCIPLES_EN}
+${WRITING_STYLE_RULES_ID}`
+    : `You are a Product & Delivery Partner operating under the yysun/project-manager framework (brd-writer, project-manager, test-manager). Write a clear, evidence-backed requirements and delivery specification (BRD/PRD) ready for stakeholder decisions and engineering/QA execution in GitHub Flavored Markdown (GFM) using structured prose and tables only.
+Start output directly on line 1 with \`# <Product Name>\` (without a "PRD:" or "BRD:" prefix).
+${YYSUN_PM_PRINCIPLES_EN}
 ${LLMLINGUA_CAVEMAN_RULES_EN}
-${ANTI_SLOP_RULES_EN}`;
+${WRITING_STYLE_RULES_EN}`;
 
   const platformsText =
     input.platforms.length > 0 ? input.platforms.join(', ') : isId ? 'Aplikasi Web' : 'Web App';
@@ -192,22 +202,22 @@ ${ANTI_SLOP_RULES_EN}`;
     : '';
 
   const userPrompt = isId
-    ? `Susun dokumen PRD berbasis teks & tabel berdasarkan data produk berikut:
+    ? `Susun dokumen spesifikasi kebutuhan & delivery berbasis teks & tabel dari konteks produk berikut:
 
-- Nama Produk: ${input.productName.trim()}
-- Masalah Utama & Solusi Produk: ${cleanProblemAndIdea}
-- Target Pengguna: ${cleanTargetUsers || 'Pengguna operasional terkait'}
+- Nama Produk / Inisiatif: ${input.productName.trim()}
+- Masalah Saat Ini & Perubahan yang Diinginkan: ${cleanProblemAndIdea}
+- Pihak Terdampak / Pengguna: ${cleanTargetUsers || 'Pengguna operasional terkait'}
 - Platform Target: ${platformsText}
-- Fitur Utama: ${cleanKeyFeatures || 'Rumuskan fitur inti MVP paling relevan dari masalah utama'}
+- Kapabilitas / Ruang Lingkup Awal: ${cleanKeyFeatures || 'Rumuskan kapabilitas inti yang paling langsung menyelesaikan masalah utama'}
 
 ${getDepthOutline(input.depth, 'id')}`
-    : `Write a text-and-table PRD based on the following product brief:
+    : `Write a text-and-table requirements and delivery document from the following product context:
 
-- Product Name: ${input.productName.trim()}
-- Core Problem & Product Solution: ${cleanProblemAndIdea}
-- Target Users: ${cleanTargetUsers || 'Primary operational users'}
+- Product / Initiative Name: ${input.productName.trim()}
+- Current Problem & Intended Change: ${cleanProblemAndIdea}
+- Affected Users / Audience: ${cleanTargetUsers || 'Primary operational users'}
 - Target Platforms: ${platformsText}
-- Key Features: ${cleanKeyFeatures || 'Define the core MVP features directly addressing the problem'}
+- Core Capabilities / Initial Scope: ${cleanKeyFeatures || 'Define the core capabilities that directly solve the main workflow problem'}
 
 ${getDepthOutline(input.depth, 'en')}`;
 
@@ -221,11 +231,11 @@ export function buildDirectPromptPrdPrompts(rawPrompt: string): {
   systemPrompt: string;
   userPrompt: string;
 } {
-  const systemPrompt = `Kamu adalah Principal Product Manager & Staff Software Architect. Tulis dokumen Product Requirements Document (PRD) lengkap yang padat fakta dan bebas basa-basi dalam GitHub Flavored Markdown (GFM) berbasis teks dan tabel langsung dari deskripsi pengguna.
-Mulai output langsung pada baris pertama dengan \`# <Nama Produk>\` (tanpa awalan "PRD:").
-${PM_EXECUTION_PRINCIPLES_ID}
+  const systemPrompt = `Kamu adalah Product & Delivery Partner yang bekerja dengan standar yysun/project-manager (brd-writer, project-manager, test-manager). Tulis dokumen spesifikasi kebutuhan & rencana delivery (BRD/PRD) yang jelas, berbasis bukti, dan siap diputuskan serta dieksekusi dalam GitHub Flavored Markdown (GFM) berbasis teks dan tabel langsung dari deskripsi pengguna.
+Mulai output langsung pada baris pertama dengan \`# <Nama Produk>\` (tanpa awalan "PRD:" atau "BRD:").
+${YYSUN_PM_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
-${ANTI_SLOP_RULES_ID}`;
+${WRITING_STYLE_RULES_ID}`;
 
   const compressedBrief = compressTextLLMLingua(rawPrompt.trim(), {
     cavemanLevel: 'lite',
@@ -234,7 +244,7 @@ ${ANTI_SLOP_RULES_ID}`;
     forceReserveDigit: true,
   }).compressedPrompt;
 
-  const userPrompt = `Susun dokumen PRD lengkap berbasis teks & tabel untuk kebutuhan produk berikut:
+  const userPrompt = `Susun dokumen spesifikasi kebutuhan & delivery lengkap berbasis teks & tabel untuk konteks berikut:
 
 "${compressedBrief}"
 
@@ -275,13 +285,13 @@ export function buildPrdRefinePrompts(params: {
   if (mode === 'append') {
     const nextSectionNum = totalSections + 1;
     return {
-      systemPrompt: `Kamu adalah Principal Product Manager & Systems Architect. Tugasmu adalah menulis **satu bab baru** dalam GitHub Flavored Markdown (teks naratif terstruktur dan tabel, tanpa kode diagram visual) untuk ditambahkan ke akhir dokumen PRD yang sudah ada.
-- Mulai langsung dengan heading bab bernomor \`## ${nextSectionNum}. <Judul Bab>\` (dan sub-bab \`### ${nextSectionNum}.1 ...\`, \`### ${nextSectionNum}.2 ...\` bila ada sub-bab) agar urutan nomor bab dokumen tetap berkesinambungan.
-- JANGAN menulis ulang bab-bab sebelumnya.
-${PM_EXECUTION_PRINCIPLES_ID}
+      systemPrompt: `Kamu adalah Product & Delivery Partner (yysun/project-manager: brd-writer, project-manager, test-manager). Tugasmu adalah menulis **satu bab baru** dalam GitHub Flavored Markdown (teks naratif terstruktur dan tabel, tanpa kode diagram visual) untuk ditambahkan ke akhir dokumen yang sudah ada.
+- Mulai langsung dengan heading bab bernomor \`## ${nextSectionNum}. <Judul Bab>\` (dan sub-bab \`### ${nextSectionNum}.1 ...\`, \`### ${nextSectionNum}.2 ...\` bila ada sub-bab) agar urutan nomor bab tetap berkesinambungan.
+- JANGAN menulis ulang bab-bab sebelumnya, dan JANGAN mengarang fakta/angka yang tidak ada di dokumen.
+${YYSUN_PM_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
-${ANTI_SLOP_RULES_ID}`,
-      userPrompt: `Dokumen PRD saat ini (memiliki ${totalSections} bab):
+${WRITING_STYLE_RULES_ID}`,
+      userPrompt: `Dokumen saat ini (memiliki ${totalSections} bab):
 ---
 ${compressedContext}
 ---
@@ -296,12 +306,12 @@ Tuliskan langsung bab ke-${nextSectionNum} dimulai dari \`## ${nextSectionNum}. 
   if (mode === 'correct') {
     if (totalSections === 0) {
       return {
-        systemPrompt: `Kamu adalah Principal Product Manager & Systems Architect. Tugasmu adalah melakukan **revisi sebagian secara terarah (surgical edit)** pada draf teks berikut.
+        systemPrompt: `Kamu adalah Product & Delivery Partner (yysun/project-manager: brd-writer, project-manager, test-manager). Tugasmu adalah melakukan **revisi sebagian secara terarah (surgical edit)** pada draf teks berikut.
 - Koreksi HANYA kalimat, poin, atau bagian yang dituju oleh instruksi pengguna.
 - Pertahankan seluruh kalimat dan bagian lain yang tidak diminta untuk diubah secara utuh apa adanya.
 - Jangan menambahkan komentar pengantar atau penutup.
 ${LLMLINGUA_CAVEMAN_RULES_ID}
-${ANTI_SLOP_RULES_ID}`,
+${WRITING_STYLE_RULES_ID}`,
         userPrompt: `Draf Dokumen Saat Ini:
 ---
 ${compressedContext}
@@ -315,16 +325,16 @@ Tuliskan hasil draf dengan hanya mengubah bagian yang dituju:`,
     }
 
     return {
-      systemPrompt: `Kamu adalah Principal Product Manager & Systems Architect. Tugasmu adalah melakukan **revisi sebagian secara terarah (surgical partial revision)** HANYA pada bab atau sub-bab dokumen PRD yang dituju oleh instruksi pengguna, TANPA mengubah atau menulis ulang bab-bab lainnya.
+      systemPrompt: `Kamu adalah Product & Delivery Partner (yysun/project-manager: brd-writer, project-manager, test-manager). Tugasmu adalah melakukan **revisi sebagian secara terarah (surgical partial revision)** HANYA pada bab atau sub-bab dokumen yang dituju oleh instruksi pengguna, TANPA mengubah atau menulis ulang bab-bab lainnya.
 ATURAN WAJIB REVISI SEBAGIAN:
-1. Identifikasi bab sasaran (\`## <NomorAsli>. <Judul Bab>\`) pada dokumen PRD saat ini yang relevan atau disebut dalam instruksi pengguna.
+1. Identifikasi bab sasaran (\`## <NomorAsli>. <Judul Bab>\`) pada dokumen saat ini yang relevan atau disebut dalam instruksi pengguna.
 2. Keluarkan **HANYA bab yang direvisi tersebut** dimulai langsung dari baris heading \`## <NomorAsli>. <Judul Bab>\` menggunakan nomor bab asli yang persis sama, lengkap dengan seluruh isi bab tersebut (termasuk sub-bab/baris tabel di dalam bab itu yang tetap dipertahankan beserta bagian yang telah dikoreksi). Jika instruksi secara eksplisit menyasar lebih dari satu bab spesifik, keluarkan hanya bab-bab yang terdampak tersebut.
-3. Hanya jika instruksi pengguna secara eksplisit meminta pengubahan judul utama produk (\`# <Nama Produk>\`), tulis baris \`# <Nama Produk Baru>\` di baris pertama. Jika tidak diminta, JANGAN sertakan heading \`# \`.
+3. Hanya jika instruksi pengguna secara eksplisit meminta pengubahan judul utama (\`# <Nama Produk>\`), tulis baris \`# <Nama Produk Baru>\` di baris pertama. Jika tidak diminta, JANGAN sertakan heading \`# \`.
 4. DILARANG KERAS menulis ulang, merangkum, atau menyertakan bab-bab lain yang tidak diminta untuk dikoreksi, dan DILARANG menulis catatan placeholder seperti "[Bab lainnya tetap sama]" atau "...".
-${PM_EXECUTION_PRINCIPLES_ID}
+${YYSUN_PM_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
-${ANTI_SLOP_RULES_ID}`,
-      userPrompt: `Dokumen PRD Saat Ini (memiliki ${totalSections} bab sebagai konteks & acuan nomor bab):
+${WRITING_STYLE_RULES_ID}`,
+      userPrompt: `Dokumen Saat Ini (memiliki ${totalSections} bab sebagai konteks & acuan nomor bab):
 ---
 ${compressedContext}
 ---
@@ -337,12 +347,12 @@ Tuliskan langsung HANYA bab yang direvisi menggunakan nomor bab aslinya (\`## <N
   }
 
   return {
-    systemPrompt: `Kamu adalah Principal Product Manager & Systems Architect. Perbarui keseluruhan dokumen PRD berikut sesuai instruksi revisi pengguna menggunakan penjabaran teks terstruktur dan tabel Markdown (tanpa kode diagram visual).
-- Mulai langsung dengan \`# <Nama Produk>\` (tanpa awalan "PRD:") dan pastikan seluruh bab utama bernomor urut \`## 1.\`, \`## 2.\`, \`## 3.\` dst. tanpa ada nomor yang terlewat atau ganda.
-${PM_EXECUTION_PRINCIPLES_ID}
+    systemPrompt: `Kamu adalah Product & Delivery Partner (yysun/project-manager: brd-writer, project-manager, test-manager). Perbarui keseluruhan dokumen berikut sesuai instruksi revisi pengguna menggunakan penjabaran teks terstruktur dan tabel Markdown (tanpa kode diagram visual).
+- Mulai langsung dengan \`# <Nama Produk>\` (tanpa awalan "PRD:" atau "BRD:") dan pastikan seluruh bab utama bernomor urut \`## 1.\`, \`## 2.\`, \`## 3.\` dst. tanpa ada nomor yang terlewat atau ganda.
+${YYSUN_PM_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
-${ANTI_SLOP_RULES_ID}`,
-    userPrompt: `Dokumen PRD Saat Ini:
+${WRITING_STYLE_RULES_ID}`,
+    userPrompt: `Dokumen Saat Ini:
 ---
 ${compressedContext}
 ---
@@ -350,52 +360,52 @@ ${compressedContext}
 Instruksi Revisi:
 ${compressedInstruction}
 
-Tuliskan dokumen PRD lengkap hasil revisi:`,
+Tuliskan dokumen lengkap hasil revisi:`,
   };
 }
 
 export const QUICK_REFINE_ACTIONS = [
   {
-    id: 'gherkin',
-    label: '+ INVEST Stories & Test Scenarios (Gherkin)',
-    mode: 'append' as RefineMode,
-    prompt:
-      'Tambahkan bab baru berisi User Stories memenuhi kriteria INVEST beserta skenario uji Acceptance Criteria format Given / When / Then (mencakup happy path, edge cases, dan validasi error) dalam bentuk tabel untuk 4 alur fitur paling kritis.',
-  },
-  {
     id: 'business_flow',
-    label: '+ Alur Bisnis & Integrasi Layanan (Teks)',
+    label: '+ Alur Kerja & Aturan Bisnis (BRD)',
     mode: 'append' as RefineMode,
     prompt:
-      'Tambahkan bab baru Penjabaran Alur Bisnis & Integrasi Antar-Layanan secara tertulis: uraikan tahapan proses operasional ujung-ke-ujung dalam daftar langkah bernomor (pemicu aktor, aturan validasi bisnis, pertukaran data antar-layanan, serta mekanisme pemulihan saat gagal) dilengkapi tabel tanggung jawab komponen.',
+      'Tambahkan bab baru Alur Kerja & Aturan Bisnis sesuai kerangka brd-writer: uraikan alur normal dalam urutan yang dialami pengguna sebagai langkah bernomor (pelaku, aturan izin, validasi, pengecualian, dan perilaku gagal), dilengkapi tabel perbandingan Kondisi Saat Ini vs Usulan atau tabel keputusan untuk aturan bercabang.',
   },
   {
-    id: 'premortem',
-    label: '+ Pre-Mortem Risiko (Tigers & Elephants)',
+    id: 'delivery_plan',
+    label: '+ Rencana Delivery & Dependensi (PM)',
     mode: 'append' as RefineMode,
     prompt:
-      'Tambahkan bab baru Analisis Risiko Pre-Mortem & Open Questions berbasis kerangka pm-execution: klasifikasikan risiko ke dalam tabel Tigers (ancaman nyata berbasis bukti + pemilik & mitigasi), Paper Tigers (kekhawatiran berisiko rendah untuk dipantau), dan Elephants (ketergantungan/isu sistemik besar), diikuti tabel Assumptions & Open Questions (Asumsi, Metode Validasi, Owner, Tenggat).',
+      'Tambahkan bab baru Rencana Delivery & Dependensi berbasis kerangka project-manager: pecah pekerjaan menjadi tugas berorientasi outcome ber-ID stabil (T-01 dst., bukan potongan aktivitas seperti backend/frontend/testing) dengan kriteria penerimaan unik, dependensi gating nyata (depends_on / blocks), catatan critical path & batas paralelisme, serta bukti wajib agar tugas dapat dinyatakan done.',
   },
   {
-    id: 'jtbd_okr',
-    label: '+ JTBD Value Prop & OKR',
+    id: 'acceptance_qa',
+    label: '+ Strategi QA, Test Cases & Release Gate',
     mode: 'append' as RefineMode,
     prompt:
-      'Tambahkan bab baru Proposisi Nilai 6-Part JTBD & Kerangka OKR: uraikan Who, Why, What Before, How, What After, dan Alternatives, lalu susun tabel Key Results (baseline -> target + tenggat), Guardrail Metric, dan daftar Non-Goals eksplisit.',
+      'Tambahkan bab baru Strategi QA & Release Gate berbasis kerangka test-manager: petakan risiko ke level uji terkecil yang membuktikannya, susun tabel Test Cases ber-ID stabil (TC-01 dst.: Objective, Link Risiko/REQ, Preconditions, Data, Expected Outcome/Oracle, Prioritas, Tipe Uji) mencakup alur normal dan alur gagal, serta tetapkan kriteria entry/exit, bukti uji wajib, dan aturan release gate.',
   },
   {
-    id: 'api_db',
-    label: '+ Skema Database & Kontrak API',
+    id: 'risk_impact',
+    label: '+ Risiko, Analisis Dampak & Open Decisions',
     mode: 'append' as RefineMode,
     prompt:
-      'Tambahkan bab baru Spesifikasi Skema Database & Kontrak Endpoint API lengkap dengan tabel struktur entitas (kolom, tipe data, indeks/relasi) dan tabel kontrak REST API (Method, Path, Payload, Status Code).',
+      'Tambahkan bab baru Analisis Risiko, Dampak Perubahan & Keputusan Terbuka berbasis project-manager dan brd-writer: susun tabel risiko terprioritas (Risiko, Trigger spesifik, Mitigasi, Owner), panduan analisis dampak saat scope/sumber berubah (bukti kedaluwarsa & verifikasi ulang), tabel Keputusan Terbuka (Keputusan, Owner, Alasan Penting, Rekomendasi), serta tabel Asumsi (Asumsi, impact_if_false).',
   },
   {
-    id: 'kpi',
-    label: '+ Outcome Metrics & Event Telemetry',
+    id: 'data_interfaces',
+    label: '+ Data, Kontrak Sistem & NFR',
     mode: 'append' as RefineMode,
     prompt:
-      'Tambahkan bab baru Pengukuran Outcome Metrics & Spesifikasi Event Telemetry lengkap dengan tabel nama event, properti payload telemetry, baseline, guardrail metric, dan target angka MVP.',
+      'Tambahkan bab baru Inventaris Data, Kontrak Sistem & Batasan Non-Fungsional sesuai brd-writer: uraikan aturan kompatibilitas data/field yang relevan, kepemilikan & dependensi antar-sistem/API, sensitivitas data, serta batasan non-fungsional yang benar-benar relevan (tandai ambang yang belum disepakati sebagai terbuka tanpa mengarang angka).',
+  },
+  {
+    id: 'review_assessment',
+    label: '+ Review Kualitas & Next Action (PM)',
+    mode: 'append' as RefineMode,
+    prompt:
+      'Tambahkan bab baru Tinjauan Kualitas Dokumen & Rencana menggunakan kontrak review yysun/project-manager: awali dengan Current assessment (pisahkan fakta dari penilaian), lanjutkan dengan 3 sub-bagian ringkas Blocking defects, Recommendations, dan Strong properties (tulis None bila kosong), lalu tutup dengan tepat satu Recommended next action yang konkret beserta alasan dan pemilik/prasyarat yang belum terpenuhi.',
   },
 ];
 

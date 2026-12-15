@@ -427,13 +427,13 @@ describe('AI Provider Config & Backup Validation', () => {
     expect(providersInQueue.has('openrouter')).toBe(true);
   });
 
-  it('builds a full text-only PRD prompt directly from a 1-line quick prompt without PRD: prefix', () => {
+  it('builds a full text-only BRD/PRD prompt directly from a 1-line quick prompt without PRD: prefix', () => {
     const { systemPrompt, userPrompt } = buildDirectPromptPrdPrompts(
       'Buatkan PRD aplikasi reservasi klinik gigi berbasis web',
     );
-    expect(systemPrompt).toContain('Product Requirements Document');
+    expect(systemPrompt).toContain('yysun/project-manager');
     expect(systemPrompt).toContain('# <Nama Produk>');
-    expect(systemPrompt).toContain('MURNI PENJABARAN TEKS & TABEL');
+    expect(systemPrompt).toContain('MURNI TEKS & TABEL');
     expect(systemPrompt).not.toContain('# PRD:');
     expect(userPrompt).toContain('reservasi klinik gigi');
     expect(userPrompt).toContain('tanpa blok kode diagram');
@@ -463,7 +463,7 @@ describe('AI Provider Config & Backup Validation', () => {
     expect(ids).toEqual(['qwen/qwen3-14b:free']);
   });
 
-  it('builds structured text-only PRD prompt with business flow and service integration sections', () => {
+  it('builds structured text-only BRD/PRD prompt with workflow, delivery plan, and QA sections', () => {
     const { systemPrompt, userPrompt } = buildPrdGenerationPrompts({
       productName: 'EduPintar',
       problemAndIdea: 'Platform belajar adaptif berbasis active recall untuk mahasiswa.',
@@ -473,13 +473,14 @@ describe('AI Provider Config & Backup Validation', () => {
       depth: 'standard',
       language: 'id',
     });
-    expect(systemPrompt).toContain('Product Requirements Document');
+    expect(systemPrompt).toContain('yysun/project-manager');
     expect(systemPrompt).toContain('# <Nama Produk>');
-    expect(systemPrompt).toContain('MURNI PENJABARAN TEKS & TABEL');
+    expect(systemPrompt).toContain('MURNI TEKS & TABEL');
     expect(systemPrompt).not.toContain('# PRD:');
     expect(userPrompt).toContain('EduPintar');
-    expect(userPrompt).toContain('Alur Integrasi Layanan');
+    expect(userPrompt).toContain('Aturan Bisnis, Data & Antarmuka Sistem');
     expect(QUICK_REFINE_ACTIONS.some((a) => a.id === 'business_flow')).toBe(true);
+    expect(QUICK_REFINE_ACTIONS.some((a) => a.id === 'delivery_plan')).toBe(true);
   });
 
   it('validates imported workspace JSON backup and strips legacy PRD: prefixes', () => {
@@ -544,11 +545,11 @@ describe('Anti-Slop Cleanup, Text-Only Flow Conversion & Deterministic PRD Numbe
     );
   });
 
-  it('enforces detailed text-only Business & User Flow prompts and converts legacy diagram fences to numbered text', () => {
+  it('enforces detailed text-only workflow prompts and converts legacy diagram fences to numbered text', () => {
     const { systemPrompt, userPrompt } = buildDirectPromptPrdPrompts('Aplikasi kasir toko roti');
     expect(systemPrompt).toContain('JANGAN TERLALU SINGKAT');
-    expect(userPrompt).toContain('## 4. Alur Bisnis & Pengguna, User Stories & Acceptance Criteria');
-    expect(userPrompt).toContain('JANGAN terlalu singkat satu baris');
+    expect(userPrompt).toContain('## 5. Kebutuhan & Alur Kerja Bisnis');
+    expect(userPrompt).toContain('2-4 kalimat utuh');
 
     const seqText = convertLegacyDiagramBlockToText(`sequenceDiagram
       participant Kasir as Kasir Toko

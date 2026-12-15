@@ -64,7 +64,7 @@ export interface PromptPairBudgetResult {
 }
 
 /**
- * Critical negation, constraint, Gherkin/MoSCoW, and pm-execution keywords
+ * Critical negation, constraint, acceptance, and yysun/project-manager keywords
  * that must NEVER be pruned so business logic and requirements never invert.
  */
 const PROTECTED_CONSTRAINT_WORDS = new Set([
@@ -94,7 +94,7 @@ const PROTECTED_CONSTRAINT_WORDS = new Set([
   'gagal',
   'error',
   'valid',
-  // English negations, Gherkin, MoSCoW & pm-execution anchors
+  // English negations, acceptance, and yysun/project-manager anchors
   'not',
   'no',
   'never',
@@ -118,8 +118,8 @@ const PROTECTED_CONSTRAINT_WORDS = new Set([
   'when',
   'then',
   'have',
-  'tigers',
-  'elephants',
+  'blocked',
+  'unknown',
 ]);
 
 /**
@@ -249,16 +249,16 @@ const LOW_ENTROPY_PHRASE_RULES: Array<[RegExp, string]> = [
 ];
 
 /**
- * Domain synonym groups for LongLLMLingua question-aware PRD section scoring
- * (including `phuryn/pm-skills` pm-execution concepts: OKRs, JTBD, INVEST, Pre-Mortem Tigers/Elephants).
+ * Domain synonym groups for LongLLMLingua question-aware document section scoring
+ * aligned with `yysun/project-manager` (`brd-writer`, `project-manager`, `test-manager`).
  */
 const PRD_DOMAIN_CLUSTERS: string[][] = [
-  ['okr', 'okrs', 'kpi', 'metrik', 'metric', 'metrics', 'analytics', 'telemetry', 'event', 'target', 'baseline', 'goal', 'tujuan', 'guardrail', 'non-goals'],
-  ['jtbd', 'value', 'proposition', 'proposisi', 'persona', 'segmen', 'segment', 'alternatives', 'pengguna'],
-  ['api', 'endpoint', 'rest', 'webhook', 'schema', 'skema', 'database', 'db', 'sql', 'tabel', 'entitas', 'arsitektur', 'architecture', 'stack'],
-  ['invest', 'gherkin', 'acceptance', 'criteria', 'given', 'when', 'then', 'story', 'stories', 'alur', 'flow', 'journey', 'scenarios', 'skenario'],
-  ['premortem', 'pre-mortem', 'tigers', 'elephants', 'asumsi', 'assumptions', 'keamanan', 'security', 'auth', 'owasp', 'edge', 'error', 'gagal', 'risiko', 'risk', 'mitigasi', 'sla', 'nfr', 'performa', 'wcag'],
-  ['rilis', 'release', 'rollout', 'roadmap', 'outcome', 'mvp', 'fase', 'phase', 'scope', 'lingkup', 'sprint'],
+  ['outcome', 'success', 'keberhasilan', 'kpi', 'metrik', 'metric', 'metrics', 'baseline', 'target', 'goal', 'tujuan', 'summary', 'ringkasan'],
+  ['scope', 'lingkup', 'in-scope', 'out-of-scope', 'boundaries', 'batasan', 'current', 'proposed', 'pengguna', 'audience', 'stakeholder'],
+  ['api', 'endpoint', 'rest', 'webhook', 'schema', 'skema', 'database', 'db', 'sql', 'tabel', 'data', 'field', 'interface', 'antarmuka', 'sistem'],
+  ['requirements', 'kebutuhan', 'workflow', 'alur', 'flow', 'rules', 'aturan', 'acceptance', 'penerimaan', 'oracle', 'test', 'qa', 'suite', 'case', 'gate', 'evidence', 'bukti', 'gherkin', 'given', 'when', 'then'],
+  ['risk', 'risks', 'risiko', 'trigger', 'mitigasi', 'mitigation', 'impact', 'dampak', 'decision', 'decisions', 'keputusan', 'asumsi', 'assumptions', 'impact_if_false', 'blocker', 'security', 'keamanan', 'nfr', 'error', 'gagal'],
+  ['delivery', 'task', 'tasks', 'tugas', 'dependency', 'dependencies', 'dependensi', 'depends_on', 'blocks', 'milestone', 'traceability', 'review', 'assessment', 'release', 'rilis'],
 ];
 
 /**
