@@ -15,7 +15,7 @@ Aplikasi Web Pembuat, Editor, dan Pengelola **Product Requirements Document (PRD
 3. **Penjabaran Alur Bisnis & Arsitektur Berbasis Teks Terstruktur:**
    - Menjabarkan seluruh alur bisnis, perjalanan pengguna, aturan validasi, dan integrasi antar-layanan secara naratif melalui langkah bernomor serta tabel spesifikasi yang presisi.
 4. **Asisten Co-Pilot Revisi Berbasis `yysun/project-manager` (`brd-writer`, `project-manager`, `test-manager`) & Riwayat Versi (`Undo`):**
-   - Tombol cepat untuk menambahkan *Alur Kerja & Aturan Bisnis (BRD)*, *Rencana Delivery & Dependensi (PM)*, *Strategi QA, Test Cases & Release Gate*, *Risiko, Analisis Dampak & Open Decisions*, *Data, Kontrak Sistem & NFR*, serta *Review Kualitas & Next Action* lengkap dengan snapshot pemulihan versi.
+   - Tombol cepat untuk menambahkan *Alur Kerja & Aturan Bisnis (BRD)*, *Rencana Pengiriman & Ketergantungan (PM)*, *Strategi QA, Kasus Uji & Gerbang Rilis*, *Risiko, Analisis Dampak & Keputusan Terbuka*, *Data, Kontrak Sistem & NFR*, serta *Tinjauan Kualitas & Tindakan Berikutnya (PM)* lengkap dengan snapshot pemulihan versi.
 5. **Database Cloud Online Lintas Perangkat & Multi-Format Export:**
    - **Sinkronisasi Lintas Perangkat (`api/cloud-db.ts`):** Buka dan edit dokumen PRD yang sama dari Laptop, Tablet, maupun Smartphone melalui integrasi gratis **Upstash Redis (Vercel KV)**, **Neon / Vercel Postgres**, atau **Supabase PostgreSQL**.
    - **Auto-Save & Migrasi Otomatis:** Perubahan tersimpan otomatis ke cloud (*debounced auto-save*), dan dokumen lama di `localStorage` otomatis dimigrasikan ke cloud saat pertama kali terhubung.

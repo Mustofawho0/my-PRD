@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090d16" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
     <title>PRD Studio AI — Pembuat & Editor PRD Terintegrasi Cloud AI Gratis</title>
     <script>
       (function () {
@@ -17,9 +19,11 @@
           if (isDark) {
             root.classList.add('dark');
             root.style.colorScheme = 'dark';
+            root.style.backgroundColor = '#090d16';
           } else {
             root.classList.remove('dark');
             root.style.colorScheme = 'light';
+            root.style.backgroundColor = '#f8fafc';
           }
         } catch (_e) {}
       })();
@@ -46,6 +50,12 @@
         justify-content: center;
         padding: 1.5rem;
         box-sizing: border-box;
+        background-color: #f8fafc;
+        color: #0f172a;
+      }
+      html.dark .prd-boot-shell {
+        background-color: #090d16;
+        color: #f1f5f9;
       }
       .prd-boot-card {
         width: 100%;
@@ -59,6 +69,7 @@
         flex-direction: column;
         align-items: center;
         text-align: center;
+        box-sizing: border-box;
       }
       html.dark .prd-boot-card {
         background-color: #0f172a;
@@ -115,44 +126,52 @@
       html.dark .prd-boot-subtitle {
         color: #94a3b8;
       }
-      .prd-boot-bars {
+      .prd-boot-progress-wrap {
         width: 100%;
         margin-top: 1.25rem;
         display: flex;
         flex-direction: column;
         gap: 0.45rem;
       }
-      .prd-boot-bar {
-        height: 0.4rem;
+      .prd-boot-progress-track {
+        width: 100%;
+        height: 0.5rem;
         border-radius: 9999px;
         background-color: #e2e8f0;
-        animation: prd-boot-pulse 1.4s ease-in-out infinite;
+        overflow: hidden;
       }
-      html.dark .prd-boot-bar {
+      html.dark .prd-boot-progress-track {
         background-color: #1e293b;
       }
-      .prd-boot-bar--short {
-        width: 68%;
-        margin: 0 auto;
+      .prd-boot-progress-fill {
+        height: 100%;
+        border-radius: 9999px;
+        background-color: #0f766e;
+        transition: width 75ms linear;
+      }
+      html.dark .prd-boot-progress-fill {
+        background-color: #2dd4bf;
+      }
+      .prd-boot-progress-pct {
+        margin: 0;
+        font-size: 0.7rem;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #64748b;
+      }
+      html.dark .prd-boot-progress-pct {
+        color: #94a3b8;
       }
       @keyframes prd-boot-spin {
         to {
           transform: rotate(360deg);
         }
       }
-      @keyframes prd-boot-pulse {
-        0%,
-        100% {
-          opacity: 1;
-        }
-        50% {
-          opacity: 0.45;
-        }
-      }
       @media (prefers-reduced-motion: reduce) {
-        .prd-boot-ring,
-        .prd-boot-bar {
+        .prd-boot-ring {
           animation: none;
+        }
+        .prd-boot-progress-fill {
+          transition: none;
         }
       }
     </style>
@@ -161,7 +180,15 @@
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body class="bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-teal-600 selection:text-white">
     <div id="root">
@@ -191,9 +218,11 @@
           </div>
           <p class="prd-boot-title">Memuat PRD Studio AI...</p>
           <p class="prd-boot-subtitle">Menyiapkan ruang kerja &amp; dokumen tersimpan...</p>
-          <div class="prd-boot-bars" aria-hidden="true">
-            <div class="prd-boot-bar"></div>
-            <div class="prd-boot-bar prd-boot-bar--short"></div>
+          <div class="prd-boot-progress-wrap" aria-hidden="true">
+            <div class="prd-boot-progress-track">
+              <div class="prd-boot-progress-fill" style="width: 4%"></div>
+            </div>
+            <p class="prd-boot-progress-pct">0%</p>
           </div>
         </div>
       </div>

@@ -1,9 +1,11 @@
 import { memo, useMemo, useState } from 'react';
 import { BrainCircuit, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { renderSafeMarkdownHtml } from '../utils/markdownAndExport';
+import { ensureDocumentTitleHeading } from '../utils/prdNormalizer';
 
 interface PrdMarkdownPreviewProps {
   markdown: string;
+  documentTitle?: string;
   reasoningContent?: string;
   isThinking?: boolean;
   isGenerating?: boolean;
@@ -17,6 +19,7 @@ const HtmlSegment = memo(function HtmlSegment({ content }: { content: string }) 
 
 export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
   markdown,
+  documentTitle = '',
   reasoningContent,
   isThinking = false,
   isGenerating = false,
@@ -25,6 +28,10 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
   const [showReasoning, setShowReasoning] = useState<boolean>(false);
 
   const hasContent = Boolean(markdown && markdown.trim().length > 0);
+  const displayMarkdown = useMemo(() => {
+    if (!hasContent) return '';
+    return ensureDocumentTitleHeading(markdown, documentTitle);
+  }, [hasContent, markdown, documentTitle]);
   const hasReasoning = Boolean(reasoningContent && reasoningContent.trim().length > 0);
 
   return (
@@ -88,7 +95,7 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
         )
       ) : (
         <article className="prd-prose">
-          <HtmlSegment content={markdown} />
+          <HtmlSegment content={displayMarkdown} />
         </article>
       )}
     </div>

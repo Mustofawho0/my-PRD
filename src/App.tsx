@@ -110,12 +110,18 @@ import {
 } from './utils/markdownAndExport';
 import {
   applyPartialPrdCorrection,
+  capitalizeFirstChar,
+  ensureDocumentTitleHeading,
+  formatPrdTitle,
   isPlaceholderOrEmptyContent,
   normalizePrdMarkdown,
+  syncDocumentTitleInMarkdown,
 } from './utils/prdNormalizer';
 
 type ViewMode = 'preview' | 'split' | 'editor';
 type LoadingMode = 'create' | 'refine';
+
+const INITIAL_LOADING_DURATION_MS = 5000;
 
 const LOADING_STEPS: Array<{ step: 1 | 2 | 3; label: string }> = [
   { step: 1, label: 'Memahami Kebutuhan' },
@@ -195,6 +201,7 @@ export function App() {
   const [appAccessGranted, setAppAccessGranted] = useState<boolean>(true);
   const [serverCheckDone, setServerCheckDone] = useState<boolean>(false);
   const [isInitialBooting, setIsInitialBooting] = useState<boolean>(true);
+  const [bootProgress, setBootProgress] = useState<number>(0);
   const [isSyncingModelsBg, setIsSyncingModelsBg] = useState<boolean>(false);
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [bannerMessage, setBannerMessage] = useState<{
@@ -205,9 +212,6 @@ export function App() {
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const bootTimestampRef = useRef<number>(
-    typeof performance !== 'undefined' ? performance.now() : 0,
-  );
   const documentsRef = useRef<PrdDocument[]>(documents);
   const cloudSettingsRef = useRef<CloudSyncSettings>(cloudSettings);
   const serverCloudStatusRef = useRef<ServerCloudDbStatus>(serverCloudStatus);
@@ -216,39 +220,43 @@ export function App() {
   const syncInFlightRef = useRef<boolean>(false);
   const lastCloudPullEpochRef = useRef<number>(0);
 
-  // Apply dark mode class & colorScheme on root <html>
+  // Apply dark mode class, colorScheme & immediate backgroundColor on root <html>
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
       root.classList.add('dark');
       root.style.colorScheme = 'dark';
+      root.style.backgroundColor = '#090d16';
     } else {
       root.classList.remove('dark');
       root.style.colorScheme = 'light';
+      root.style.backgroundColor = '#f8fafc';
     }
     saveThemePreference(theme);
   }, [theme]);
 
-  // Hard ceiling (350ms) so initial loading screen never blocks workspace even if backend check is slow
+  // Show initial loading animation for 5 seconds using useState & useEffect
   useEffect(() => {
-    const maxCapTimer = window.setTimeout(() => {
-      setIsInitialBooting(false);
-    }, 350);
-    return () => window.clearTimeout(maxCapTimer);
-  }, []);
+    const startedAt = Date.now();
+    const progressTimer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const pct = Math.min(
+        100,
+        Math.round((elapsed / INITIAL_LOADING_DURATION_MS) * 100),
+      );
+      setBootProgress(pct);
+    }, 50);
 
-  // Dismiss initial loading screen smoothly once server check resolves (minimum 180ms frame to prevent flicker)
-  useEffect(() => {
-    if (!serverCheckDone) return;
-    const elapsed =
-      (typeof performance !== 'undefined' ? performance.now() : 180) -
-      bootTimestampRef.current;
-    const remainingMs = Math.max(0, 180 - elapsed);
-    const timer = window.setTimeout(() => {
+    const finishTimer = window.setTimeout(() => {
+      setBootProgress(100);
       setIsInitialBooting(false);
-    }, remainingMs);
-    return () => window.clearTimeout(timer);
-  }, [serverCheckDone]);
+    }, INITIAL_LOADING_DURATION_MS);
+
+    return () => {
+      window.clearInterval(progressTimer);
+      window.clearTimeout(finishTimer);
+    };
+  }, []);
 
   // Persist documents to localStorage (acts as instant local cache & offline fallback)
   useEffect(() => {
@@ -970,6 +978,10 @@ export function App() {
         finalNormalized,
         initialTitle,
       );
+      const finalWithTitle = ensureDocumentTitleHeading(
+        finalNormalized,
+        resolvedTitle,
+      );
       const finishedAt = new Date().toISOString();
 
       if (shouldReuseActive) {
@@ -979,7 +991,7 @@ export function App() {
             ...curr,
             title: resolvedTitle,
             summary,
-            content: finalNormalized,
+            content: finalWithTitle,
             reasoningLog: result.reasoningContent,
             providerUsed: result.providerName,
             modelUsed: result.modelId,
@@ -993,7 +1005,7 @@ export function App() {
           title: resolvedTitle,
           summary,
           status: 'draft',
-          content: finalNormalized,
+          content: finalWithTitle,
           createdAt: finishedAt,
           updatedAt: finishedAt,
           providerUsed: result.providerName,
@@ -1036,9 +1048,13 @@ export function App() {
   };
 
   const handleWizardGenerate = async (input: PrdWizardInput) => {
-    const { systemPrompt, userPrompt } = buildPrdGenerationPrompts(input);
+    const formattedName = formatPrdTitle(input.productName);
+    const { systemPrompt, userPrompt } = buildPrdGenerationPrompts({
+      ...input,
+      productName: formattedName,
+    });
     await runNewPrdStream({
-      initialTitle: `${input.productName.trim()}`,
+      initialTitle: formattedName,
       summary: input.problemAndIdea.trim().slice(0, 140),
       systemPrompt,
       userPrompt,
@@ -1047,7 +1063,7 @@ export function App() {
 
   const handleQuickPromptSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = quickPrompt.trim();
+    const trimmed = capitalizeFirstChar(quickPrompt.trim());
     if (!trimmed || isGenerating) return;
     if (!hasActiveApiKey) {
       setIsSettingsOpen(true);
@@ -1059,8 +1075,16 @@ export function App() {
     }
     setQuickPrompt('');
     const { systemPrompt, userPrompt } = buildDirectPromptPrdPrompts(trimmed);
+    const promptTitleBase = trimmed.replace(
+      /^(?:tolong\s+)?(?:buatkan|buat|susun|bikinkan|create|build|write)\s+(?:dokumen\s+)?(?:prd|brd)?\s*/i,
+      '',
+    );
+    const fallbackTitleSource = (promptTitleBase || trimmed).trim();
+    const formattedInitialTitle = formatPrdTitle(
+      `${fallbackTitleSource.slice(0, 55)}${fallbackTitleSource.length > 55 ? '...' : ''}`,
+    );
     await runNewPrdStream({
-      initialTitle: `${trimmed.slice(0, 55)}${trimmed.length > 55 ? '...' : ''}`,
+      initialTitle: formattedInitialTitle,
       summary: trimmed.slice(0, 140),
       systemPrompt,
       userPrompt,
@@ -1410,30 +1434,38 @@ export function App() {
         role='status'
         aria-live='polite'
         aria-busy='true'
-        className='min-h-screen flex items-center justify-center p-6 bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100'
+        className='prd-boot-shell'
       >
-        <div className='w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-7 py-8 shadow-2xs flex flex-col items-center text-center'>
-          <div className='relative w-14 h-14 flex items-center justify-center mb-4'>
-            <span
-              aria-hidden='true'
-              className='absolute inset-0 rounded-2xl border-[2.5px] border-teal-700/20 dark:border-teal-400/20 border-t-teal-700 dark:border-t-teal-400 animate-spin motion-reduce:animate-none'
-            />
-            <div className='w-10 h-10 rounded-xl bg-teal-700 dark:bg-teal-500 flex items-center justify-center text-white dark:text-slate-950'>
+        <div className='prd-boot-card'>
+          <div className='prd-boot-logo-wrap' aria-hidden='true'>
+            <div className='prd-boot-ring' />
+            <div className='prd-boot-badge'>
               <FileText className='w-5 h-5' aria-hidden='true' />
             </div>
           </div>
-          <p className='text-[15px] font-bold tracking-tight text-slate-900 dark:text-slate-100'>
-            Memuat PRD Studio AI...
+          <p className='prd-boot-title'>Memuat PRD Studio AI...</p>
+          <p className='prd-boot-subtitle'>
+            {bootProgress < 35
+              ? 'Menyiapkan ruang kerja & dokumen tersimpan...'
+              : bootProgress < 75
+                ? 'Menghubungkan layanan AI & sinkronisasi Cloud DB...'
+                : 'Menyelesaikan pemuatan antarmuka...'}
           </p>
-          <p className='text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed'>
-            Menyiapkan ruang kerja &amp; dokumen tersimpan...
-          </p>
-          <div
-            aria-hidden='true'
-            className='w-full mt-5 space-y-2 animate-pulse motion-reduce:animate-none'
-          >
-            <div className='h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800' />
-            <div className='h-1.5 w-2/3 mx-auto rounded-full bg-slate-200 dark:bg-slate-800' />
+          <div className='prd-boot-progress-wrap'>
+            <div
+              role='progressbar'
+              aria-valuenow={bootProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label='Progres pemuatan aplikasi'
+              className='prd-boot-progress-track'
+            >
+              <div
+                className='prd-boot-progress-fill'
+                style={{ width: `${Math.max(4, bootProgress)}%` }}
+              />
+            </div>
+            <p className='prd-boot-progress-pct'>{bootProgress}%</p>
           </div>
         </div>
       </div>
@@ -1847,24 +1879,35 @@ export function App() {
           <div className='flex-1 overflow-y-auto p-2.5 space-y-1.5'>
             {filteredDocs.map((doc) => {
               const isSelected = activeDoc?.id === doc.id;
+              const handleSelectCard = () => {
+                if (isGenerating) return;
+                setActiveDocId(doc.id);
+                setSidebarOpenMobile(false);
+              };
               return (
                 <div
                   key={doc.id}
-                  className={`group rounded-xl border p-2.5 transition-colors ${
+                  role='button'
+                  tabIndex={isGenerating ? -1 : 0}
+                  aria-current={isSelected ? 'true' : undefined}
+                  aria-disabled={isGenerating || undefined}
+                  onClick={handleSelectCard}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectCard();
+                    }
+                  }}
+                  className={`group rounded-xl border p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    isGenerating ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
                     isSelected
                       ? 'border-teal-700/70 dark:border-teal-500/70 bg-teal-50/70 dark:bg-teal-950/40'
                       : 'border-transparent hover:border-slate-200 dark:hover:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                   }`}
                 >
-                  <button
-                    type='button'
-                    disabled={isGenerating}
-                    onClick={() => {
-                      setActiveDocId(doc.id);
-                      setSidebarOpenMobile(false);
-                    }}
-                    className='cursor-pointer w-full text-left disabled:opacity-60 focus-visible:outline-none'
-                  >
+                  <div className='w-full text-left'>
                     <p className='text-xs font-bold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug'>
                       {doc.title}
                     </p>
@@ -1876,14 +1919,17 @@ export function App() {
                         })}
                       </span>
                     </div>
-                  </button>
+                  </div>
 
                   {/* Quick Actions on Hover/Active */}
                   <div className='flex items-center justify-end gap-1.5 mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60 opacity-85 group-hover:opacity-100'>
                     <button
                       type='button'
                       disabled={isGenerating}
-                      onClick={() => handleDuplicateDoc(doc)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDuplicateDoc(doc);
+                      }}
                       aria-label={`Duplikasi ${doc.title}`}
                       className='cursor-pointer p-2 sm:p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700 disabled:opacity-50'
                     >
@@ -1892,7 +1938,10 @@ export function App() {
                     <button
                       type='button'
                       disabled={isGenerating}
-                      onClick={() => handleDeleteDoc(doc)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteDoc(doc);
+                      }}
                       aria-label={`Hapus ${doc.title}`}
                       className='cursor-pointer p-2 sm:p-1.5 rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50'
                     >
@@ -2015,7 +2064,9 @@ export function App() {
                 id='quick-prd-prompt'
                 type='text'
                 value={quickPrompt}
-                onChange={(e) => setQuickPrompt(e.target.value)}
+                onChange={(e) =>
+                  setQuickPrompt(capitalizeFirstChar(e.target.value))
+                }
                 disabled={isGenerating}
                 placeholder='Ketik ide aplikasi di sini untuk langsung membuat PRD (otomatis memakai AI yang tersedia)...'
                 className='w-full min-h-10 px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
@@ -2185,13 +2236,20 @@ export function App() {
                       id='active-doc-title'
                       type='text'
                       value={activeDoc.title}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextTitle = capitalizeFirstChar(e.target.value);
                         updateDocumentById(activeDoc.id, (curr) => ({
                           ...curr,
-                          title: e.target.value,
+                          title: nextTitle,
+                          content: curr.content.trim()
+                            ? syncDocumentTitleInMarkdown(
+                                curr.content,
+                                nextTitle,
+                              )
+                            : curr.content,
                           updatedAt: new Date().toISOString(),
-                        }))
-                      }
+                        }));
+                      }}
                       className='w-full text-base sm:text-lg font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600 rounded-lg px-1.5 -ml-1.5'
                     />
                     <div className='flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400'>
@@ -2441,6 +2499,7 @@ export function App() {
                       <div className='rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-8 lg:p-10 min-h-[360px] sm:min-h-[600px] overflow-x-auto'>
                         <PrdMarkdownPreview
                           markdown={activeDoc.content}
+                          documentTitle={activeDoc.title}
                           reasoningContent={activeDoc.reasoningLog}
                           isThinking={isThinkingStream}
                           isGenerating={isGenerating}
@@ -2517,6 +2576,7 @@ export function App() {
         onGenerate={handleWizardGenerate}
         serverAiKeys={serverAiKeys}
         cachedModels={cachedModels}
+        onUpdateCachedModels={handleUpdateCachedModels}
       />
 
       <CloudSyncModal

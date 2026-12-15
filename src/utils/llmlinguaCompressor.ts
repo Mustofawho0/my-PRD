@@ -255,7 +255,7 @@ const LOW_ENTROPY_PHRASE_RULES: Array<[RegExp, string]> = [
 const PRD_DOMAIN_CLUSTERS: string[][] = [
   ['outcome', 'success', 'keberhasilan', 'kpi', 'metrik', 'metric', 'metrics', 'baseline', 'target', 'goal', 'tujuan', 'summary', 'ringkasan'],
   ['scope', 'lingkup', 'in-scope', 'out-of-scope', 'boundaries', 'batasan', 'current', 'proposed', 'pengguna', 'audience', 'stakeholder'],
-  ['api', 'endpoint', 'rest', 'webhook', 'schema', 'skema', 'database', 'db', 'sql', 'tabel', 'data', 'field', 'interface', 'antarmuka', 'sistem'],
+  ['tech', 'stack', 'framework', 'frontend', 'backend', 'hosting', 'deployment', 'arsitektur', 'architecture', 'api', 'endpoint', 'rest', 'webhook', 'schema', 'skema', 'database', 'db', 'sql', 'tabel', 'data', 'field', 'interface', 'antarmuka', 'sistem'],
   ['requirements', 'kebutuhan', 'workflow', 'alur', 'flow', 'rules', 'aturan', 'acceptance', 'penerimaan', 'oracle', 'test', 'qa', 'suite', 'case', 'gate', 'evidence', 'bukti', 'gherkin', 'given', 'when', 'then'],
   ['risk', 'risks', 'risiko', 'trigger', 'mitigasi', 'mitigation', 'impact', 'dampak', 'decision', 'decisions', 'keputusan', 'asumsi', 'assumptions', 'impact_if_false', 'blocker', 'security', 'keamanan', 'nfr', 'error', 'gagal'],
   ['delivery', 'task', 'tasks', 'tugas', 'dependency', 'dependencies', 'dependensi', 'depends_on', 'blocks', 'milestone', 'traceability', 'review', 'assessment', 'release', 'rilis'],

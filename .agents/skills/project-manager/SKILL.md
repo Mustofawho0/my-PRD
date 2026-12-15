@@ -111,6 +111,10 @@ omission a recorded decision, which is what PMI tailoring actually requires.
 ## Plan
 
 - Make the outcome and project success criteria explicit before expanding structure.
+- Understand and align with the project's **tech stack** captured in source documents (frontend,
+  backend, database/storage, auth, external APIs, and hosting/deployment constraints). Keep confirmed
+  stack choices separate from recommendations or open technical decisions, and ensure task boundaries,
+  gating dependencies, risks, and verification evidence reflect that stack.
 - Keep a small task compact: title, outcome, and acceptance criteria are usually enough; defaults supply the rest.
 - Decompose work assigned to `rpd` into cohesive, end-to-end software stories that one RPD flow can
   take from requirement through verified commit. State observable behavior and boundaries; do not

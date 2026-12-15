@@ -17,6 +17,10 @@ import {
   buildDirectPromptPrdPrompts,
   buildPrdGenerationPrompts,
   buildPrdRefinePrompts,
+  buildProductIdeaSuggestionPrompts,
+  detectPrdLanguage,
+  drawUnusedIdeaDomains,
+  parseProductIdeaSuggestions,
   QUICK_REFINE_ACTIONS,
 } from '../services/prdPrompts';
 import {
@@ -30,10 +34,14 @@ import {
 } from '../utils/markdownAndExport';
 import {
   applyPartialPrdCorrection,
+  capitalizeFirstChar,
   convertLegacyDiagramBlockToText,
+  ensureDocumentTitleHeading,
+  formatPrdTitle,
   isPlaceholderOrEmptyContent,
   normalizePrdMarkdown,
   stripPrdPrefix,
+  syncDocumentTitleInMarkdown,
 } from '../utils/prdNormalizer';
 import { compressPrdContextLongLLMLingua } from '../utils/llmlinguaCompressor';
 import { parseReasoningStream } from '../utils/reasoningParser';
@@ -478,7 +486,7 @@ describe('AI Provider Config & Backup Validation', () => {
     expect(systemPrompt).toContain('MURNI TEKS & TABEL');
     expect(systemPrompt).not.toContain('# PRD:');
     expect(userPrompt).toContain('EduPintar');
-    expect(userPrompt).toContain('Aturan Bisnis, Data & Antarmuka Sistem');
+    expect(userPrompt).toContain('Aturan Bisnis, Tech Stack, Data & Antarmuka Sistem');
     expect(QUICK_REFINE_ACTIONS.some((a) => a.id === 'business_flow')).toBe(true);
     expect(QUICK_REFINE_ACTIONS.some((a) => a.id === 'delivery_plan')).toBe(true);
   });
@@ -734,5 +742,130 @@ Waktu transaksi rata-rata < 20 detik.`;
     expect(patchedSubSection).toContain('QRIS dinamis');
     expect(patchedSubSection).toContain('US-02');
     expect(patchedSubSection).toContain('database MySQL 8.');
+  });
+});
+
+describe('Dynamic AI Product Idea Suggestions (buildProductIdeaSuggestionPrompts & parseProductIdeaSuggestions)', () => {
+  it('builds varied JSON-only prompts and passes previously seen ideas as exclusions', () => {
+    const first = buildProductIdeaSuggestionPrompts({
+      language: 'id',
+      count: 3,
+      seed: 101,
+    });
+    const second = buildProductIdeaSuggestionPrompts({
+      language: 'id',
+      count: 3,
+      seed: 202,
+      excludeNames: ['Logistik Dingin', 'Klinik Antre'],
+    });
+
+    expect(first.systemPrompt).toContain('JSON array');
+    expect(first.userPrompt).not.toEqual(second.userPrompt);
+    expect(second.userPrompt).toContain('Logistik Dingin');
+    expect(second.userPrompt).toContain('Klinik Antre');
+  });
+
+  it('parses fenced JSON, normalizes platforms, and filters out previously shown ideas', () => {
+    const aiResponse = `Berikut sarannya:
+\`\`\`json
+[
+  {
+    "name": "Logistik Dingin",
+    "productName": "DinginPantau: Monitoring Suhu Armada Cold-Chain",
+    "problemAndIdea": "Distributor obat sering gagal mendeteksi lonjakan suhu di boks pendingin truk saat pengiriman berlangsung. Aplikasi mencatat data sensor berkala dan mengirim peringatan dini sebelum muatan rusak.",
+    "targetUsers": "Manajer Logistik, Sopir Armada",
+    "platforms": ["Web App", "Platform Tidak Valid"],
+    "keyFeatures": "Log suhu otomatis, peringatan batas suhu, bukti serah terima"
+  },
+  {
+    "name": "Jadwal Teknisi",
+    "productName": "TekniRoute: Penjadwalan Teknisi Lapangan",
+    "problemAndIdea": "Koordinator servis AC dan mesin kantor kesulitan membagi rute teknisi sehingga kunjungan darurat sering terlambat. Sistem menyusun jadwal berdasarkan lokasi, keahlian, dan status suku cadang.",
+    "targetUsers": "Dispatcher Servis, Teknisi Lapangan",
+    "platforms": ["Mobile Responsive (PWA)", "Web App"],
+    "keyFeatures": "Penugasan berbasis wilayah, checklist servis, laporan foto bukti kerja"
+  }
+]
+\`\`\``;
+
+    const firstOpen = parseProductIdeaSuggestions(aiResponse);
+    expect(firstOpen).toHaveLength(2);
+    expect(firstOpen[0].platforms).toEqual(['Web App']);
+    expect(firstOpen[1].platforms).toEqual(['Mobile Responsive (PWA)', 'Web App']);
+
+    // Second open excludes "Logistik Dingin", so only the fresh idea remains (including near-duplicate variations)
+    const secondOpen = parseProductIdeaSuggestions(aiResponse, ['Pantau Logistik Dingin']);
+    expect(secondOpen).toHaveLength(1);
+    expect(secondOpen[0].name).toBe('Jadwal Teknisi');
+
+    // Shuffle-bag domain deck yields non-repeating sectors across consecutive clicks
+    const deck: string[] = [];
+    const batch1 = drawUnusedIdeaDomains(deck, 3, 11);
+    const batch2 = drawUnusedIdeaDomains(deck, 3, 22);
+    const batch3 = drawUnusedIdeaDomains(deck, 3, 33);
+    const uniqueAcrossBatches = new Set([...batch1, ...batch2, ...batch3]);
+    expect(uniqueAcrossBatches.size).toBe(9);
+  });
+
+  it('auto-detects English vs Bahasa Indonesia for direct prompts and document refinements', () => {
+    expect(
+      detectPrdLanguage('Create a clinic appointment booking system with reminders'),
+    ).toBe('en');
+    expect(
+      detectPrdLanguage('Buatkan sistem reservasi klinik gigi untuk pasien'),
+    ).toBe('id');
+
+    // Direct English prompt uses English system prompt & STRICT ENGLISH ONLY lock
+    const directEn = buildDirectPromptPrdPrompts(
+      'Build a warehouse stock tracking web application for regional distributors',
+    );
+    expect(directEn.systemPrompt).toContain('STRICT ENGLISH ONLY');
+    expect(directEn.userPrompt).toContain('## 1. Summary and Requested Decision');
+
+    // Refining an English document stays in English even if an Indonesian quick-action is clicked
+    const englishDoc = `# FleetPulse\n\n## 1. Summary and Requested Decision\nThis system tracks delivery vehicles and cold-chain temperature alerts for regional distributors.\n\n## 2. Scope\nIn scope: live temperature alerts and dispatch scheduling.`;
+    const refineEn = buildPrdRefinePrompts({
+      currentContent: englishDoc,
+      instruction: 'Tambahkan bab Strategi QA & Gerbang Rilis.',
+      mode: 'append',
+    });
+    expect(refineEn.systemPrompt).toContain('STRICT ENGLISH ONLY');
+    expect(refineEn.userPrompt).toContain('Write Section 3 directly');
+
+    // Explicit instruction to translate/switch to English overrides Indonesian doc language
+    const translateToEn = buildPrdRefinePrompts({
+      currentContent: '# KasirKilat\n\n## 1. Ringkasan\nAplikasi kasir untuk toko ritel.',
+      instruction: 'Ubah seluruh dokumen ke bahasa Inggris.',
+      mode: 'rewrite',
+    });
+    expect(translateToEn.systemPrompt).toContain('STRICT ENGLISH ONLY');
+  });
+
+  it('capitalizes prompt titles cleanly and guarantees an H1 title heading inside the document', () => {
+    expect(capitalizeFirstChar('aplikasi kasir toko')).toBe('Aplikasi kasir toko');
+    expect(formatPrdTitle('sistem manajemen stok untuk UMKM')).toBe(
+      'Sistem Manajemen Stok untuk UMKM',
+    );
+    expect(formatPrdTitle('TaskFlow: workspace manajemen sprint')).toBe(
+      'TaskFlow: Workspace Manajemen Sprint',
+    );
+
+    // Document missing H1 gets `# <Formatted Title>` prepended
+    const withoutH1 = '## 1. Ringkasan\nSistem pencatatan stok gudang.';
+    expect(
+      ensureDocumentTitleHeading(withoutH1, 'sistem pencatatan stok gudang'),
+    ).toBe('# Sistem Pencatatan Stok Gudang\n\n## 1. Ringkasan\nSistem pencatatan stok gudang.');
+
+    // Document with lowercase H1 gets capitalized cleanly
+    const lowercaseH1 = '# aplikasi antrean klinik\n\n## 1. Ringkasan\nIsi dokumen.';
+    expect(normalizePrdMarkdown(lowercaseH1)).toContain('# Aplikasi Antrean Klinik');
+
+    // Editing document title syncs the H1 heading inside the document body
+    expect(
+      syncDocumentTitleInMarkdown(
+        '# Judul Lama\n\n## 1. Ringkasan\nIsi.',
+        'Aplikasi Baru',
+      ),
+    ).toBe('# Aplikasi Baru\n\n## 1. Ringkasan\nIsi.');
   });
 });

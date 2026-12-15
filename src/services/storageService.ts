@@ -7,6 +7,7 @@ import type {
   PrdDocument,
 } from '../types/prd';
 import {
+  formatPrdTitle,
   isPlaceholderOrEmptyContent,
   normalizePrdMarkdown,
   stripPrdPrefix,
@@ -412,10 +413,10 @@ export function appendVersionSnapshot(
 }
 
 export function extractTitleFromMarkdown(markdown: string, fallback: string): string {
-  const cleanFallback = stripPrdPrefix(fallback) || 'Dokumen Tanpa Judul';
+  const cleanFallback = formatPrdTitle(fallback) || 'Dokumen Tanpa Judul';
   const h1Match = markdown.match(/^#\s+(.+)$/m);
   if (h1Match?.[1]) {
-    const cleanH1 = stripPrdPrefix(h1Match[1].replace(/\*\*/g, ''));
+    const cleanH1 = formatPrdTitle(h1Match[1].replace(/\*\*/g, ''));
     if (cleanH1) {
       return cleanH1.slice(0, 120);
     }
@@ -425,7 +426,7 @@ export function extractTitleFromMarkdown(markdown: string, fallback: string): st
     h2Match?.[1] &&
     (cleanFallback === 'Dokumen PRD' || cleanFallback === 'Dokumen Tanpa Judul')
   ) {
-    const cleanH2 = stripPrdPrefix(h2Match[1].replace(/\*\*/g, ''));
+    const cleanH2 = formatPrdTitle(h2Match[1].replace(/\*\*/g, ''));
     if (cleanH2) {
       return cleanH2.slice(0, 120);
     }

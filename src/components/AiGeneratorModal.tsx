@@ -1,12 +1,31 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, KeyRound, Sparkles, Wand2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { AI_PROVIDERS } from '../config/aiProviders';
 import {
   buildAvailableAiCandidates,
+  generateAiCompletionStream,
   hasAnyConfiguredProvider,
   type ServerKeyAvailability,
 } from '../services/aiClient';
-import { WIZARD_TEMPLATES } from '../services/prdPrompts';
+import {
+  buildProductIdeaSuggestionPrompts,
+  drawUnusedIdeaDomains,
+  parseProductIdeaSuggestions,
+  WIZARD_PLATFORM_OPTIONS,
+  type AiProductIdeaSuggestion,
+} from '../services/prdPrompts';
+import {
+  capitalizeFirstChar,
+  formatPrdTitle,
+} from '../utils/prdNormalizer';
 import type {
   AiModelOption,
   AiProviderId,
@@ -24,15 +43,11 @@ interface AiGeneratorModalProps {
   onGenerate: (input: PrdWizardInput) => void;
   serverAiKeys: ServerKeyAvailability;
   cachedModels: Partial<Record<AiProviderId, AiModelOption[]>>;
+  onUpdateCachedModels?: (
+    providerId: AiProviderId,
+    models: AiModelOption[],
+  ) => void;
 }
-
-const PLATFORM_OPTIONS = [
-  'Web App',
-  'Mobile iOS/Android',
-  'Mobile Responsive (PWA)',
-  'Desktop App',
-  'REST API / Backend',
-];
 
 export function AiGeneratorModal({
   isOpen,
@@ -42,6 +57,7 @@ export function AiGeneratorModal({
   onGenerate,
   serverAiKeys,
   cachedModels,
+  onUpdateCachedModels,
 }: AiGeneratorModalProps) {
   const [productName, setProductName] = useState<string>('');
   const [problemAndIdea, setProblemAndIdea] = useState<string>('');
@@ -51,6 +67,143 @@ export function AiGeneratorModal({
   const [depth, setDepth] = useState<PrdDepth>('standard');
   const [language, setLanguage] = useState<PrdLanguage>('id');
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const [suggestions, setSuggestions] = useState<AiProductIdeaSuggestion[]>([]);
+  const [isLoadingSuggestions, setIsLoadingSuggestions] =
+    useState<boolean>(false);
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
+
+  // Persists across modal opens & clicks so every refresh draws unused sectors and distinct AI ideas
+  const seenIdeaNamesRef = useRef<string[]>([]);
+  const domainDeckRef = useRef<string[]>([]);
+  const suggestionAbortRef = useRef<AbortController | null>(null);
+  const fetchSeqRef = useRef<number>(0);
+
+  // Keep latest AI configuration in refs so opening the modal always uses fresh settings
+  const latestAiConfigRef = useRef({
+    settings,
+    serverAiKeys,
+    cachedModels,
+    language,
+    onUpdateCachedModels,
+  });
+  latestAiConfigRef.current = {
+    settings,
+    serverAiKeys,
+    cachedModels,
+    language,
+    onUpdateCachedModels,
+  };
+
+  const hasApiKey = hasAnyConfiguredProvider(settings, serverAiKeys);
+
+  const fetchFreshSuggestions = useCallback(async () => {
+    const {
+      settings: currSettings,
+      serverAiKeys: currServerKeys,
+      cachedModels: currCachedModels,
+      language: currLang,
+      onUpdateCachedModels: currOnModelsDiscovered,
+    } = latestAiConfigRef.current;
+
+    if (!hasAnyConfiguredProvider(currSettings, currServerKeys)) {
+      setSuggestions([]);
+      setSuggestionsError(null);
+      setIsLoadingSuggestions(false);
+      return;
+    }
+
+    suggestionAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestionAbortRef.current = controller;
+    const seq = ++fetchSeqRef.current;
+
+    setIsLoadingSuggestions(true);
+    setSuggestionsError(null);
+    setSuggestions([]);
+
+    try {
+      const excludeNames = seenIdeaNamesRef.current;
+      const forcedDomains = drawUnusedIdeaDomains(domainDeckRef.current, 5);
+      const { systemPrompt, userPrompt } = buildProductIdeaSuggestionPrompts({
+        language: currLang,
+        excludeNames,
+        forcedDomains,
+        count: 5,
+      });
+
+      const result = await generateAiCompletionStream({
+        settings: {
+          ...currSettings,
+          temperature: Math.max(currSettings.temperature, 0.95),
+        },
+        serverGeminiReady: currServerKeys,
+        cachedModels: currCachedModels,
+        onModelsDiscovered: currOnModelsDiscovered,
+        systemPrompt,
+        userPrompt,
+        callbacks: {
+          signal: controller.signal,
+          onUpdate: () => {
+            // Suggestions are parsed once the complete JSON array arrives
+          },
+        },
+      });
+
+      if (controller.signal.aborted || seq !== fetchSeqRef.current) return;
+
+      const parsed = parseProductIdeaSuggestions(
+        result.cleanContent,
+        excludeNames,
+      );
+
+      if (parsed.length === 0) {
+        setSuggestionsError(
+          'Respons saran ide dari AI belum lengkap. Klik "Saran Lain" untuk mencoba ulang.',
+        );
+        return;
+      }
+
+      const newlySeen = parsed.flatMap((item) => [item.name, item.productName]);
+      seenIdeaNamesRef.current = [
+        ...seenIdeaNamesRef.current,
+        ...newlySeen,
+      ].slice(-48);
+      setSuggestions(parsed);
+    } catch (err) {
+      if (controller.signal.aborted || seq !== fetchSeqRef.current) return;
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengambil saran ide produk dari AI.';
+      setSuggestionsError(message);
+    } finally {
+      if (!controller.signal.aborted && seq === fetchSeqRef.current) {
+        setIsLoadingSuggestions(false);
+      }
+    }
+  }, []);
+
+  // Automatically fetch a fresh, different batch of AI suggestions every time the modal opens
+  useEffect(() => {
+    if (!isOpen) {
+      suggestionAbortRef.current?.abort();
+      suggestionAbortRef.current = null;
+      return;
+    }
+
+    if (hasApiKey) {
+      void fetchFreshSuggestions();
+    } else {
+      setSuggestions([]);
+      setSuggestionsError(null);
+      setIsLoadingSuggestions(false);
+    }
+
+    return () => {
+      suggestionAbortRef.current?.abort();
+    };
+  }, [isOpen, hasApiKey, fetchFreshSuggestions]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -72,7 +225,6 @@ export function AiGeneratorModal({
     serverGeminiReady: serverAiKeys,
     cachedModels,
   });
-  const hasApiKey = hasAnyConfiguredProvider(settings, serverAiKeys);
 
   const togglePlatform = (platform: string) => {
     setPlatforms((prev) =>
@@ -82,12 +234,12 @@ export function AiGeneratorModal({
     );
   };
 
-  const applyTemplate = (tpl: (typeof WIZARD_TEMPLATES)[number]) => {
-    setProductName(tpl.productName);
-    setProblemAndIdea(tpl.problemAndIdea);
-    setTargetUsers(tpl.targetUsers);
-    setPlatforms(tpl.platforms);
-    setKeyFeatures(tpl.keyFeatures);
+  const applySuggestion = (idea: AiProductIdeaSuggestion) => {
+    setProductName(idea.productName);
+    setProblemAndIdea(idea.problemAndIdea);
+    setTargetUsers(idea.targetUsers);
+    setPlatforms(idea.platforms);
+    setKeyFeatures(idea.keyFeatures);
     setValidationError(null);
   };
 
@@ -112,7 +264,7 @@ export function AiGeneratorModal({
 
     setValidationError(null);
     onGenerate({
-      productName,
+      productName: formatPrdTitle(productName),
       problemAndIdea,
       targetUsers,
       platforms,
@@ -159,7 +311,10 @@ export function AiGeneratorModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className='p-4 sm:p-6 overflow-y-auto space-y-4'>
+        <form
+          onSubmit={handleSubmit}
+          className='p-4 sm:p-6 overflow-y-auto space-y-4'
+        >
           {/* Active AI Provider Banner */}
           <div
             className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border text-xs ${
@@ -178,7 +333,7 @@ export function AiGeneratorModal({
                   <strong>Mode AI Otomatis Aktif</strong>
                   {availableCandidates.length > 0
                     ? ``
-                    : 'Model yang tersedia akan dideteksi otomatis dari server saat dijalankan'}
+                    : ' — Model yang tersedia akan dideteksi otomatis dari server saat dijalankan'}
                 </span>
               ) : (
                 <span>
@@ -197,23 +352,80 @@ export function AiGeneratorModal({
             </button>
           </div>
 
-          {/* Quick Fill Templates */}
+          {/* Dynamic AI Product Idea Suggestions */}
           <div>
-            <span className='block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5'>
-              Isi Cepat dari Contoh Ide Produk:
-            </span>
-            <div className='flex flex-wrap gap-1.5'>
-              {WIZARD_TEMPLATES.map((tpl) => (
+            <div className='flex items-center justify-between gap-2 mb-1.5'>
+              <span className='inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400'>
+                <Sparkles
+                  className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400'
+                  aria-hidden='true'
+                />
+                <span>Isi Cepat dari Saran Ide Produk (AI):</span>
+              </span>
+              {hasApiKey && (
                 <button
-                  key={tpl.name}
                   type='button'
-                  onClick={() => applyTemplate(tpl)}
-                  className='cursor-pointer px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 hover:text-teal-900 dark:hover:text-teal-200 transition-colors'
+                  onClick={() => void fetchFreshSuggestions()}
+                  disabled={isLoadingSuggestions}
+                  className='cursor-pointer inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-50 transition-colors'
                 >
-                  {tpl.name}
+                  <RefreshCw
+                    className={`w-3 h-3 ${isLoadingSuggestions ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                    aria-hidden='true'
+                  />
+                  <span>Saran Lain</span>
                 </button>
-              ))}
+              )}
             </div>
+
+            {!hasApiKey ? (
+              <p className='text-[11px] text-slate-500 dark:text-slate-400'>
+                Aktifkan AI (kode akses server atau API Key) untuk memuat saran
+                ide produk dinamis dari AI.
+              </p>
+            ) : isLoadingSuggestions ? (
+              <div
+                aria-live='polite'
+                className='flex flex-wrap items-center gap-1.5'
+              >
+                <span className='inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80'>
+                  <Loader2
+                    className='w-3 h-3 animate-spin motion-reduce:animate-none text-teal-700 dark:text-teal-400'
+                    aria-hidden='true'
+                  />
+                  <span>Menyiapkan 5 saran ide dari AI...</span>
+                </span>
+                <span className='h-6 w-28 rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse' />
+                <span className='h-6 w-24 rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse' />
+                <span className='h-6 w-32 rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse' />
+                <span className='h-6 w-24 rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse' />
+              </div>
+            ) : suggestionsError ? (
+              <div className='flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-900 dark:text-amber-200'>
+                <span className='line-clamp-2'>{suggestionsError}</span>
+                <button
+                  type='button'
+                  onClick={() => void fetchFreshSuggestions()}
+                  className='cursor-pointer shrink-0 font-semibold underline hover:no-underline'
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            ) : (
+              <div className='flex flex-wrap gap-1.5'>
+                {suggestions.map((idea) => (
+                  <button
+                    key={`${idea.name}-${idea.productName}`}
+                    type='button'
+                    onClick={() => applySuggestion(idea)}
+                    title={idea.productName}
+                    className='cursor-pointer px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 hover:text-teal-900 dark:hover:text-teal-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                  >
+                    {idea.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Product Name */}
@@ -229,7 +441,7 @@ export function AiGeneratorModal({
               type='text'
               required
               value={productName}
-              onChange={(e) => setProductName(e.target.value)}
+              onChange={(e) => setProductName(capitalizeFirstChar(e.target.value))}
               placeholder='Contoh: KlinikKu — Sistem Antrean & Rekam Medis Klinik Rawat Jalan'
               className='w-full px-3.5 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
             />
@@ -299,7 +511,7 @@ export function AiGeneratorModal({
               Platform Target
             </span>
             <div className='flex flex-wrap gap-2'>
-              {PLATFORM_OPTIONS.map((plat) => {
+              {WIZARD_PLATFORM_OPTIONS.map((plat) => {
                 const active = platforms.includes(plat);
                 return (
                   <button
@@ -352,12 +564,12 @@ export function AiGeneratorModal({
               onChange={(e) => setDepth(e.target.value as PrdDepth)}
               className='w-full px-3.5 py-2 rounded-xl text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
             >
-              <option value='lean'>Lean / MVP Ringkas (Cepat)</option>
+              <option value='lean'>Brief / MVP Ringkas (Cepat)</option>
               <option value='standard'>
-                Standar Industri Lengkap (Recommended)
+                Standard Lengkap (Recommended)
               </option>
               <option value='enterprise'>
-                Enterprise + Skema DB & Kontrak API
+                Controlled / Enterprise + Traceability & Release Gate
               </option>
             </select>
           </div>

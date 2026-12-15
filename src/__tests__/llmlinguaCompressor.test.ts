@@ -171,11 +171,13 @@ ${longParagraph('jadwal rilis bertahap')}`;
     expect(genId.systemPrompt).toContain('LLMLINGUA x CAVEMAN LITE');
     expect(genId.systemPrompt).toContain('MURNI TEKS & TABEL');
     expect(genId.systemPrompt).toContain('JANGAN MENGARANG FAKTA ATAU ANGKA');
+    expect(genId.systemPrompt).toContain('WAJIB 100% BAHASA INDONESIA BAKU');
+    expect(genId.systemPrompt).toContain('Pemahaman & Keselarasan Tech Stack');
     expect(genId.systemPrompt).not.toContain('PM-EXECUTION');
     expect(genId.systemPrompt).not.toContain('PHURYN');
     expect(genId.systemPrompt).not.toContain('Paper Tigers');
     expect(genId.userPrompt).toContain('Keputusan Terbuka & Asumsi');
-    expect(genId.userPrompt).toContain('Rencana Delivery, Dependensi & Risiko');
+    expect(genId.userPrompt).toContain('Rencana Pengiriman, Ketergantungan & Risiko');
 
     const genEn = buildPrdGenerationPrompts({
       productName: 'SwiftPOS',

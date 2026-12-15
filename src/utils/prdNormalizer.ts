@@ -6,12 +6,144 @@ const LEGACY_PLACEHOLDER_PATTERNS: RegExp[] = [
 ];
 
 /**
- * Removes redundant leading "PRD:" prefixes (including repeated "PRD: PRD:" or bolded "**PRD:**") from titles.
+ * Removes redundant leading "PRD:" / "BRD:" prefixes (including repeated or bolded prefixes) from titles.
  */
 export function stripPrdPrefix(title: string): string {
   const trimmed = title.trim();
   const unwrapped = trimmed.replace(/^\*\*(.+)\*\*$/, '$1').trim();
-  return unwrapped.replace(/^(?:\*\*\s*)?(?:PRD\s*:\s*(?:\*\*\s*)?)+/i, '').trim();
+  return unwrapped.replace(/^(?:\*\*\s*)?(?:(?:PRD|BRD)\s*:\s*(?:\*\*\s*)?)+/i, '').trim();
+}
+
+const MINOR_TITLE_WORDS = new Set([
+  'dan',
+  'atau',
+  'di',
+  'ke',
+  'dari',
+  'untuk',
+  'yang',
+  'pada',
+  'dengan',
+  'dalam',
+  'sebagai',
+  'and',
+  'or',
+  'of',
+  'for',
+  'in',
+  'to',
+  'on',
+  'at',
+  'by',
+  'the',
+  'a',
+  'an',
+  'with',
+]);
+
+/**
+ * Capitalizes the first alphabetic character of a live input string without disturbing
+ * the rest of the user's typing or existing casing.
+ */
+export function capitalizeFirstChar(value: string): string {
+  if (!value) return value;
+  const idx = value.search(/\p{L}/u);
+  if (idx === -1) return value;
+  const first = value[idx];
+  const upper = first.toLocaleUpperCase();
+  if (first === upper) return value;
+  return value.slice(0, idx) + upper + value.slice(idx + 1);
+}
+
+/**
+ * Formats a document/prompt title so the title and major words start with uppercase letters
+ * while preserving existing acronyms (API, UMKM, SaaS) and camelCase brands (TaskFlow).
+ */
+export function formatPrdTitle(rawTitle: string): string {
+  const clean = stripPrdPrefix(rawTitle).replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+
+  const words = clean.split(' ');
+  let forceNextCap = true;
+
+  return words
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      const endsWithDelimiter = /[:\-/—–]$/.test(word);
+      const isMinor =
+        index > 0 && !forceNextCap && MINOR_TITLE_WORDS.has(lower);
+
+      const formatted = isMinor ? word : capitalizeFirstChar(word);
+      forceNextCap = endsWithDelimiter;
+      return formatted;
+    })
+    .join(' ');
+}
+
+/**
+ * Ensures the Markdown document always contains a top-level `# <Title>` heading at line 1.
+ * If an H1 already exists, its title is formatted cleanly; otherwise `# <fallbackTitle>` is prepended.
+ */
+export function ensureDocumentTitleHeading(
+  markdown: string,
+  fallbackTitle: string,
+): string {
+  const trimmedBody = markdown.trim();
+  const formattedFallback = formatPrdTitle(fallbackTitle);
+
+  if (!trimmedBody) {
+    return formattedFallback ? `# ${formattedFallback}` : '';
+  }
+
+  const lines = trimmedBody.split(/\r?\n/);
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const h1Match = lines[i].match(/^#\s+(.+)$/);
+    if (h1Match?.[1]) {
+      const cleanH1 = formatPrdTitle(h1Match[1].replace(/\*\*/g, ''));
+      if (cleanH1) {
+        lines[i] = `# ${cleanH1}`;
+      }
+      return lines.join('\n');
+    }
+  }
+
+  if (!formattedFallback) return trimmedBody;
+  return `# ${formattedFallback}\n\n${trimmedBody}`;
+}
+
+/**
+ * Updates the existing H1 heading in Markdown when the user edits the document title bar,
+ * or prepends `# <nextTitle>` if the document has content without an H1 heading.
+ */
+export function syncDocumentTitleInMarkdown(
+  markdown: string,
+  nextTitle: string,
+): string {
+  const cleanTitle = stripPrdPrefix(nextTitle).trim();
+  if (!cleanTitle) return markdown;
+  if (!markdown.trim()) return `# ${cleanTitle}`;
+
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (/^#\s+/.test(lines[i])) {
+      lines[i] = `# ${cleanTitle}`;
+      return lines.join('\n');
+    }
+  }
+
+  return `# ${cleanTitle}\n\n${markdown.trimStart()}`;
 }
 
 const CHATBOT_OPENER_REGEX =
@@ -284,9 +416,9 @@ export function normalizePrdMarkdown(
         }
         continue;
       }
-      const cleanTitle = stripPrdPrefix(h1Match[1])
-        .replace(/\s*[—–]\s*/g, ': ')
-        .trim();
+      const cleanTitle = formatPrdTitle(
+        stripPrdPrefix(h1Match[1]).replace(/\s*[—–]\s*/g, ': ').trim(),
+      );
       if (cleanTitle) {
         normalizedLines.push(`# ${cleanTitle}`);
       }

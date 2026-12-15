@@ -113,6 +113,10 @@ Use optional material according to the work, not according to the document level
   creates a real risk of data loss. Record only fields verified from available evidence.
 - **APIs and systems:** Describe contracts, ownership, dependencies, and data sensitivity when they
   affect the business requirement. Do not design endpoints or schemas unless requested.
+- **Tech stack context:** Identify and respect the tech stack referenced in source documents
+  (frontend, backend, database/storage, authentication, third-party integrations, and hosting/runtime).
+  Clearly separate confirmed stack facts from recommended options or open technical decisions, and
+  keep workflows, constraints, and risks aligned with that stack.
 - **Non-functional requirements:** Include only relevant accessibility, performance, privacy,
   security, localization, reliability, or operational constraints. Derive thresholds from policy,
   evidence, or an explicit stakeholder decision; otherwise record the threshold as open.
