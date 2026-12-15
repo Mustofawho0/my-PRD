@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import {
+  enforceAppAccess,
+  getRequiredAppAccessCode,
+  isAppAccessGranted,
+} from './_lib/appAccess.js';
 
 export type ServerCloudProvider = 'supabase' | 'upstash-kv' | 'neon-postgres';
 
@@ -600,10 +605,13 @@ export async function handleCloudDbRequest(
 
   // 1. Endpoint status konfigurasi server Vercel (tanpa membocorkan secret/URL)
   if (req.method === 'GET' && action === 'status') {
+    const requiresAppAccess = Boolean(getRequiredAppAccessCode(env));
+    const appAccessGranted = isAppAccessGranted(req, env);
     sendJson(res, 200, {
-      configuredOnServer: Boolean(serverOnlyBackend),
-      provider: serverOnlyBackend?.provider ?? null,
+      configuredOnServer: Boolean(serverOnlyBackend) && appAccessGranted,
+      provider: appAccessGranted ? (serverOnlyBackend?.provider ?? null) : null,
       requiresAccessCode: Boolean(requiredAccessCode),
+      ...(requiresAppAccess ? { requiresAppAccess: true } : {}),
     });
     return;
   }
@@ -618,6 +626,11 @@ export async function handleCloudDbRequest(
       error:
         'Database Cloud belum dikonfigurasi di Environment Variables Vercel (Supabase / Vercel KV Upstash / Neon Postgres) maupun di menu Cloud Database.',
     });
+    return;
+  }
+
+  // Server-owned credentials are only usable with the app access code (APP_ACCESS_CODE).
+  if (effectiveBackend.source === 'server-env' && !enforceAppAccess(req, res, env)) {
     return;
   }
 

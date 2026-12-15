@@ -27,8 +27,10 @@ import {
 import {
   fetchLiveFreeModels,
   hasAnyConfiguredProvider,
+  hasServerKey,
   testAutoRouteConnection,
   testProviderConnection,
+  type ServerKeyAvailability,
 } from '../services/aiClient';
 import { formatRateLimits } from '../config/rateLimits';
 import type { AiModelOption, AiProviderId, AiSettings } from '../types/prd';
@@ -43,7 +45,7 @@ interface AiSettingsModalProps {
     providerId: AiProviderId,
     models: AiModelOption[],
   ) => void;
-  serverGeminiReady: boolean;
+  serverAiKeys: ServerKeyAvailability;
 }
 
 export function AiSettingsModal({
@@ -53,7 +55,7 @@ export function AiSettingsModal({
   onChangeSettings,
   cachedModels,
   onUpdateCachedModels,
-  serverGeminiReady,
+  serverAiKeys,
 }: AiSettingsModalProps) {
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
   const [isSyncingModels, setIsSyncingModels] = useState<boolean>(false);
@@ -78,7 +80,7 @@ export function AiSettingsModal({
 
   const canAutoFetchActiveTab =
     Boolean(currentApiKey.trim()) ||
-    (activeProvider === 'gemini' && serverGeminiReady) ||
+    hasServerKey(activeProvider, serverAiKeys) ||
     !providerConfig.requiresKeyForSync;
 
   useEffect(() => {
@@ -105,7 +107,7 @@ export function AiSettingsModal({
       setIsSyncingModels(true);
       try {
         const liveModels = await fetchLiveFreeModels(activeProvider, settings, {
-          serverGeminiReady,
+          serverGeminiReady: serverAiKeys,
           signal: controller.signal,
         });
         if (controller.signal.aborted || liveModels.length === 0) return;
@@ -141,7 +143,7 @@ export function AiSettingsModal({
     settings.autoRoute,
     settings.customBaseUrl,
     settings.useLocalProxy,
-    serverGeminiReady,
+    serverAiKeys,
     canAutoFetchActiveTab,
   ]);
 
@@ -199,7 +201,7 @@ export function AiSettingsModal({
     setFeedback(null);
     try {
       const liveModels = await fetchLiveFreeModels(activeProvider, settings, {
-        serverGeminiReady,
+        serverGeminiReady: serverAiKeys,
       });
       if (liveModels.length === 0) {
         setFeedback({
@@ -238,7 +240,7 @@ export function AiSettingsModal({
     try {
       const res = await testProviderConnection(
         settings,
-        serverGeminiReady,
+        serverAiKeys,
         cachedModels,
         onUpdateCachedModels,
       );
@@ -265,7 +267,7 @@ export function AiSettingsModal({
     try {
       const res = await testAutoRouteConnection(
         targetSettings,
-        serverGeminiReady,
+        serverAiKeys,
         cachedModels,
         onUpdateCachedModels,
       );
@@ -302,9 +304,9 @@ export function AiSettingsModal({
   };
 
   const canRunTest = settings.autoRoute
-    ? hasAnyConfiguredProvider(settings, serverGeminiReady)
+    ? hasAnyConfiguredProvider(settings, serverAiKeys)
     : Boolean(currentApiKey.trim()) ||
-      (activeProvider === 'gemini' && serverGeminiReady);
+      hasServerKey(activeProvider, serverAiKeys);
 
   return (
     <div
@@ -381,7 +383,7 @@ export function AiSettingsModal({
                     const isSelected = prov.id === activeProvider;
                     const hasKey =
                       Boolean(settings.apiKeys[prov.id]?.trim()) ||
-                      (prov.id === 'gemini' && serverGeminiReady);
+                      hasServerKey(prov.id, serverAiKeys);
                     return (
                       <button
                         key={prov.id}
@@ -503,15 +505,14 @@ export function AiSettingsModal({
                   >
                     2. API Key {providerConfig.shortName}
                   </label>
-                  {activeProvider === 'gemini' &&
-                    serverGeminiReady &&
+                  {hasServerKey(activeProvider, serverAiKeys) &&
                     !currentApiKey.trim() && (
                       <span className='inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-300'>
                         <CheckCircle2
                           className='w-3.5 h-3.5'
                           aria-hidden='true'
                         />
-                        <span>Aktif dari Server .env (@google/genai)</span>
+                        <span>Aktif dari Server (Environment Variables)</span>
                       </span>
                     )}
                 </div>
@@ -522,8 +523,8 @@ export function AiSettingsModal({
                     value={currentApiKey}
                     onChange={(e) => handleApiKeyChange(e.target.value)}
                     placeholder={
-                      activeProvider === 'gemini' && serverGeminiReady
-                        ? 'Opsional — Kosongkan untuk memakai GEMINI_API_KEY dari file .env server'
+                      hasServerKey(activeProvider, serverAiKeys)
+                        ? 'Opsional — Kosongkan untuk memakai API Key yang tersimpan di server'
                         : providerConfig.keyPlaceholder
                     }
                     autoComplete='off'

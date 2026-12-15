@@ -22,18 +22,24 @@ Aplikasi Web Pembuat, Editor, dan Pengelola **Product Requirements Document (PRD
    - **Fallback Offline Aman & Proteksi API Key:** Tetap responsif saat koneksi terputus menggunakan cache lokal serta menjaga API Key AI tidak pernah diunggah ke database.
    - Mendukung ekspor ke **Markdown (`.md`)**, **HTML Mandiri (`.html`)**, **Cetak / Simpan PDF**, serta **Backup & Impor JSON**.
 
-## Cara Mengaktifkan Database Online Gratis di Vercel
+## Cara Mengaktifkan AI & Database Cloud Otomatis di Semua Perangkat (Vercel)
 
-Pilih **salah satu** dari 3 opsi gratis berikut:
+Agar Anda tidak perlu memasukkan API Key AI maupun kredensial Cloud DB secara manual di setiap perangkat, simpan seluruh kredensial pada **Vercel Dashboard -> Settings -> Environment Variables**, lalu **Redeploy**:
 
-1. **Opsi Paling Praktis — Upstash Serverless Redis (Vercel KV, Tanpa Setup SQL):**
-   - Buka proyek Anda di **Vercel Dashboard** -> tab **Storage** -> **Create Database** -> pilih **Upstash (Serverless Redis)** -> klik **Connect to Project** -> **Redeploy**.
-   - Vercel otomatis mengisi `KV_REST_API_URL` & `KV_REST_API_TOKEN`, dan database langsung aktif di semua perangkat!
-2. **Opsi Serverless SQL — Neon / Vercel Postgres (Tabel Dibuat Otomatis):**
-   - Di tab **Storage** Vercel -> pilih **Neon (Serverless Postgres)** -> **Connect to Project** -> **Redeploy** (`DATABASE_URL` otomatis terbaca dan tabel `prd_studio_documents` dibuat otomatis).
-3. **Opsi Supabase PostgreSQL (Via Vercel atau Langsung dari Tombol `Cloud DB` di Aplikasi):**
-   - Buat proyek gratis di [Supabase](https://supabase.com/dashboard), buka **SQL Editor**, lalu jalankan isi file `supabase-schema.sql` (atau salin langsung dari tombol **Cloud DB** di navbar aplikasi).
-   - Masukkan `SUPABASE_URL` & `SUPABASE_ANON_KEY` (atau `SUPABASE_SERVICE_ROLE_KEY`) di Environment Variables Vercel, **atau** tempelkan langsung di modal **Cloud DB -> Koneksi Supabase Langsung** tanpa perlu redeploy.
+1. **Pasang Kode Akses Aplikasi (Disarankan untuk Link Publik):**
+   - Tambahkan `APP_ACCESS_CODE` (contoh: password/PIN pribadi atau tim Anda).
+   - Saat aplikasi dibuka di perangkat baru (laptop/HP/tablet), cukup masukkan **1 kode akses** tersebut sekali saja (diingat browser) untuk membuka akses semua API Key AI dan Cloud DB dari server.
+2. **Simpan API Key AI di Server (isi minimal 1):**
+   - `GEMINI_API_KEY` (Google AI Studio)
+   - `OPENROUTER_API_KEY` (OpenRouter `:free`)
+   - `GROQ_API_KEY` (Groq Cloud)
+   - `HUGGINGFACE_API_KEY` atau `HF_TOKEN` (Hugging Face Router)
+   - `CUSTOM_AI_BASE_URL` & `CUSTOM_AI_API_KEY` (GitHub Models / DashScope / SiliconFlow)
+   - Seluruh key AI tetap berada di serverless function Vercel (`api/ai-proxy.ts`, `api/gemini-genai.ts`) dan **tidak pernah dikirim ke browser**.
+3. **Hubungkan Database Online Gratis (pilih salah satu):**
+   - **Upstash Serverless Redis (Vercel KV, Tanpa Setup SQL):** Tab **Storage** -> **Create Database** -> **Upstash (Serverless Redis)** -> **Connect to Project** (`KV_REST_API_URL` & `KV_REST_API_TOKEN` terisi otomatis).
+   - **Neon / Vercel Postgres (Tabel Dibuat Otomatis):** Tab **Storage** -> **Neon (Serverless Postgres)** -> **Connect to Project** (`DATABASE_URL` otomatis terbaca).
+   - **Supabase PostgreSQL:** Jalankan `supabase-schema.sql` di **SQL Editor** Supabase, lalu tambahkan `SUPABASE_URL` & `SUPABASE_ANON_KEY` (atau `SUPABASE_SERVICE_ROLE_KEY`) di Environment Variables Vercel. *(Gunakan variabel tanpa prefix `VITE_` di Vercel agar tetap terlindungi oleh `APP_ACCESS_CODE`.)*
 
 ## Cara Menjalankan di Lokal
 

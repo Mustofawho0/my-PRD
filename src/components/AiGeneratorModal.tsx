@@ -4,6 +4,7 @@ import { AI_PROVIDERS } from '../config/aiProviders';
 import {
   buildAvailableAiCandidates,
   hasAnyConfiguredProvider,
+  type ServerKeyAvailability,
 } from '../services/aiClient';
 import { WIZARD_TEMPLATES } from '../services/prdPrompts';
 import type {
@@ -21,7 +22,7 @@ interface AiGeneratorModalProps {
   settings: AiSettings;
   onOpenAiSettings: () => void;
   onGenerate: (input: PrdWizardInput) => void;
-  serverGeminiReady: boolean;
+  serverAiKeys: ServerKeyAvailability;
   cachedModels: Partial<Record<AiProviderId, AiModelOption[]>>;
 }
 
@@ -39,7 +40,7 @@ export function AiGeneratorModal({
   settings,
   onOpenAiSettings,
   onGenerate,
-  serverGeminiReady,
+  serverAiKeys,
   cachedModels,
 }: AiGeneratorModalProps) {
   const [productName, setProductName] = useState<string>('');
@@ -68,10 +69,10 @@ export function AiGeneratorModal({
     cachedModels[settings.activeProvider]?.[0]?.id ||
     'Deteksi otomatis';
   const availableCandidates = buildAvailableAiCandidates(settings, {
-    serverGeminiReady,
+    serverGeminiReady: serverAiKeys,
     cachedModels,
   });
-  const hasApiKey = hasAnyConfiguredProvider(settings, serverGeminiReady);
+  const hasApiKey = hasAnyConfiguredProvider(settings, serverAiKeys);
 
   const togglePlatform = (platform: string) => {
     setPlatforms((prev) =>

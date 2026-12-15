@@ -16,6 +16,7 @@ import {
   supabaseKey as envSupabaseKey,
   supabaseUrl as envSupabaseUrl,
 } from '../utils/supabase';
+import { withAppAccessHeaders } from './appAccess';
 
 export const SUPABASE_SCHEMA_SQL = `-- PRD Studio AI — Skema Tabel Supabase (PostgreSQL Cloud Gratis)
 -- Jalankan skrip ini 1 kali di menu "SQL Editor" dashboard Supabase Anda.
@@ -109,6 +110,7 @@ export function isCloudSyncConfigured(
     );
   }
   if (serverStatus.configuredOnServer) return true;
+  if (serverStatus.requiresAppAccess) return false;
   const envDefaults = getViteEnvSupabaseDefaults();
   return Boolean(envDefaults.url && envDefaults.anonKey);
 }
@@ -163,11 +165,11 @@ function normalizeIncomingRemoteDoc(doc: PrdDocument): PrdDocument {
 }
 
 function buildCloudRequestHeaders(settings: CloudSyncSettings): Record<string, string> {
-  const headers: Record<string, string> = {
+  const headers: Record<string, string> = withAppAccessHeaders({
     'Content-Type': 'application/json',
     'x-workspace-id': (settings.workspaceId || 'default').trim() || 'default',
     'x-workspace-passcode': settings.passcode.trim(),
-  };
+  });
 
   if (settings.mode === 'custom-supabase') {
     headers['x-supabase-url'] = settings.customSupabaseUrl.trim();
@@ -196,12 +198,26 @@ function resolveDirectSupabaseConfig(settings: CloudSyncSettings): {
   return null;
 }
 
+/**
+ * Server-managed credentials (Vercel env) take priority over browser-embedded VITE_SUPABASE_*
+ * so every device shares one backend and the APP_ACCESS_CODE gate is enforced.
+ * Custom Supabase mode always talks to the user's own project directly.
+ */
+export function shouldUseServerProxy(
+  settings: CloudSyncSettings,
+  serverStatus: ServerCloudDbStatus,
+): boolean {
+  if (settings.mode === 'custom-supabase') return false;
+  return serverStatus.configuredOnServer || serverStatus.requiresAccessCode;
+}
+
 export async function checkServerCloudDbStatus(
   signal?: AbortSignal,
 ): Promise<ServerCloudDbStatus> {
   try {
     const res = await fetch('/api/cloud-db?action=status', {
       method: 'GET',
+      headers: withAppAccessHeaders(),
       signal,
     });
     if (!res.ok) {
@@ -216,6 +232,7 @@ export async function checkServerCloudDbStatus(
       configuredOnServer: Boolean(data.configuredOnServer),
       provider: data.provider ?? null,
       requiresAccessCode: Boolean(data.requiresAccessCode),
+      requiresAppAccess: Boolean(data.requiresAppAccess),
     };
   } catch {
     return {

@@ -89,6 +89,9 @@ export interface AiCandidate {
   modelId: string;
 }
 
+/** Providers whose API key is stored on the server (Vercel env), keyed by provider ID. */
+export type ServerAiKeys = Partial<Record<AiProviderId, boolean>>;
+
 export type CloudDbProviderType = 'supabase' | 'upstash-kv' | 'neon-postgres';
 
 export type CloudConnectionMode = 'server-auto' | 'custom-supabase';
@@ -114,5 +117,7 @@ export interface ServerCloudDbStatus {
   configuredOnServer: boolean;
   provider: CloudDbProviderType | null;
   requiresAccessCode: boolean;
+  /** Server requires APP_ACCESS_CODE before its own credentials can be used. */
+  requiresAppAccess?: boolean;
 }
 

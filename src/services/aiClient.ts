@@ -8,6 +8,7 @@ import type {
   AiModelOption,
   AiProviderId,
   AiSettings,
+  ServerAiKeys,
   StreamCallbacks,
 } from '../types/prd';
 import { parseReasoningStream } from '../utils/reasoningParser';
@@ -17,6 +18,23 @@ import {
   estimateRateLimits,
   type RateLimitProfile,
 } from '../config/rateLimits';
+import { isAppAccessRejected, withAppAccessHeaders } from './appAccess';
+
+/**
+ * Which providers have a server-side key. `true`/`false` is the legacy form meaning
+ * "Gemini key on server"; an object lists every provider configured on the server.
+ */
+export type ServerKeyAvailability = boolean | ServerAiKeys;
+
+export function hasServerKey(
+  providerId: AiProviderId,
+  availability: ServerKeyAvailability | undefined,
+): boolean {
+  if (typeof availability === 'boolean') {
+    return providerId === 'gemini' && availability;
+  }
+  return Boolean(availability?.[providerId]);
+}
 
 const AUTO_PROVIDER_ORDER: AiProviderId[] = [
   'gemini',
@@ -31,9 +49,9 @@ const MAX_AUTO_FAILOVER_CANDIDATES = 6;
 export function isProviderConfigured(
   providerId: AiProviderId,
   settings: AiSettings,
-  serverGeminiReady: boolean,
+  serverGeminiReady: ServerKeyAvailability,
 ): boolean {
-  if (providerId === 'gemini' && serverGeminiReady) {
+  if (hasServerKey(providerId, serverGeminiReady)) {
     return true;
   }
   return Boolean(settings.apiKeys[providerId]?.trim());
@@ -41,7 +59,7 @@ export function isProviderConfigured(
 
 export function hasAnyConfiguredProvider(
   settings: AiSettings,
-  serverGeminiReady: boolean,
+  serverGeminiReady: ServerKeyAvailability,
 ): boolean {
   if (!settings.autoRoute) {
     return isProviderConfigured(
@@ -62,11 +80,11 @@ export function hasAnyConfiguredProvider(
 export function buildAvailableAiCandidates(
   settings: AiSettings,
   options?: {
-    serverGeminiReady?: boolean;
+    serverGeminiReady?: ServerKeyAvailability;
     cachedModels?: Partial<Record<AiProviderId, AiModelOption[]>>;
   },
 ): AiCandidate[] {
-  const serverGeminiReady = Boolean(options?.serverGeminiReady);
+  const serverGeminiReady = options?.serverGeminiReady ?? false;
   const cachedModels = options?.cachedModels ?? {};
 
   // Manual pinned mode
@@ -153,6 +171,8 @@ interface CloudFetchOptions {
   body?: unknown;
   useLocalProxy: boolean;
   signal?: AbortSignal;
+  /** Ask the server proxy to inject its own key for this provider (key never reaches the browser). */
+  serverKeyProvider?: AiProviderId;
 }
 
 async function cloudFetch({
@@ -162,26 +182,30 @@ async function cloudFetch({
   body,
   useLocalProxy,
   signal,
+  serverKeyProvider,
 }: CloudFetchOptions): Promise<Response> {
-  if (useLocalProxy) {
+  if (useLocalProxy || serverKeyProvider) {
     try {
       const proxyRes = await fetch('/api/ai-proxy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withAppAccessHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           targetUrl,
           method,
           headers,
           body,
+          serverKeyProvider,
         }),
         signal,
       });
 
-      if (proxyRes.status !== 404) {
+      // A server key can only be used through the proxy, so surface its response as-is.
+      if (serverKeyProvider) return proxyRes;
+      if (proxyRes.status !== 404 && !isAppAccessRejected(proxyRes)) {
         return proxyRes;
       }
     } catch (err) {
-      if (signal?.aborted) throw err;
+      if (signal?.aborted || serverKeyProvider) throw err;
     }
   }
 
@@ -292,23 +316,13 @@ async function consumeSseStream(
   }
 }
 
-export async function checkServerGeminiStatus(): Promise<boolean> {
-  try {
-    const res = await fetch('/api/gemini-status', { method: 'GET' });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { configuredOnServer?: boolean };
-    return Boolean(data.configuredOnServer);
-  } catch {
-    return false;
-  }
-}
-
 async function executeSingleCandidateStream(params: {
   candidate: AiCandidate;
   settings: AiSettings;
   systemPrompt: string;
   userPrompt: string;
   callbacks: StreamCallbacks;
+  serverKeys: ServerKeyAvailability;
 }): Promise<{
   cleanContent: string;
   reasoningContent: string;
@@ -316,7 +330,8 @@ async function executeSingleCandidateStream(params: {
   providerName: string;
   modelId: string;
 }> {
-  const { candidate, settings, systemPrompt, userPrompt, callbacks } = params;
+  const { candidate, settings, systemPrompt, userPrompt, callbacks, serverKeys } =
+    params;
   const providerId = candidate.providerId;
   const providerConfig = AI_PROVIDERS[providerId];
   const apiKey = settings.apiKeys[providerId]?.trim();
@@ -351,7 +366,7 @@ async function executeSingleCandidateStream(params: {
     try {
       const sdkRes = await fetch('/api/gemini-genai', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withAppAccessHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           model: effectiveModelId,
           systemPrompt: effectiveSystemPrompt,
@@ -362,7 +377,7 @@ async function executeSingleCandidateStream(params: {
         signal: callbacks.signal,
       });
 
-      if (sdkRes.status !== 404) {
+      if (sdkRes.status !== 404 && !isAppAccessRejected(sdkRes)) {
         handledBySdkBackend = true;
         if (!sdkRes.ok) {
           throw new Error(
@@ -463,7 +478,8 @@ async function executeSingleCandidateStream(params: {
       }
     }
   } else {
-    if (!apiKey) {
+    const useServerKey = !apiKey && hasServerKey(providerId, serverKeys);
+    if (!apiKey && !useServerKey) {
       throw new Error(`API Key untuk ${providerConfig.name} belum diisi.`);
     }
 
@@ -478,8 +494,10 @@ async function executeSingleCandidateStream(params: {
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
     };
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
 
     if (providerId === 'openrouter') {
       headers['HTTP-Referer'] =
@@ -504,6 +522,7 @@ async function executeSingleCandidateStream(params: {
       },
       useLocalProxy: settings.useLocalProxy,
       signal: callbacks.signal,
+      serverKeyProvider: useServerKey ? providerId : undefined,
     });
 
     if (!response.ok) {
@@ -587,7 +606,7 @@ export interface GenerateAiStreamParams {
   systemPrompt: string;
   userPrompt: string;
   callbacks: StreamCallbacks;
-  serverGeminiReady?: boolean;
+  serverGeminiReady?: ServerKeyAvailability;
   cachedModels?: Partial<Record<AiProviderId, AiModelOption[]>>;
   onModelsDiscovered?: (
     providerId: AiProviderId,
@@ -600,7 +619,7 @@ export async function generateAiCompletionStream({
   systemPrompt,
   userPrompt,
   callbacks,
-  serverGeminiReady = false,
+  serverGeminiReady = false as ServerKeyAvailability,
   cachedModels = {},
   onModelsDiscovered,
 }: GenerateAiStreamParams): Promise<{
@@ -686,6 +705,7 @@ export async function generateAiCompletionStream({
         systemPrompt,
         userPrompt,
         callbacks,
+        serverKeys: serverGeminiReady,
       });
     } catch (err) {
       if (callbacks.signal?.aborted) {
@@ -764,21 +784,27 @@ export async function fetchLiveFreeModels(
   providerId: AiProviderId,
   settings: AiSettings,
   options?: {
-    serverGeminiReady?: boolean;
+    serverGeminiReady?: ServerKeyAvailability;
     signal?: AbortSignal;
   },
 ): Promise<AiModelOption[]> {
   const apiKey = settings.apiKeys[providerId]?.trim();
-  const serverGeminiReady = Boolean(options?.serverGeminiReady);
+  const serverKeys = options?.serverGeminiReady ?? false;
   const signal = options?.signal;
+  const serverKeyProvider =
+    !apiKey && hasServerKey(providerId, serverKeys) ? providerId : undefined;
+  const bearerHeaders: Record<string, string> = apiKey
+    ? { Authorization: `Bearer ${apiKey}` }
+    : {};
 
   if (providerId === 'openrouter') {
     const res = await cloudFetch({
       targetUrl: 'https://openrouter.ai/api/v1/models',
       method: 'GET',
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      headers: bearerHeaders,
       useLocalProxy: settings.useLocalProxy,
       signal,
+      serverKeyProvider,
     });
     if (!res.ok) {
       throw new Error(
@@ -838,7 +864,7 @@ export async function fetchLiveFreeModels(
   }
 
   if (providerId === 'groq') {
-    if (!apiKey) {
+    if (!apiKey && !serverKeyProvider) {
       throw new Error(
         'Masukkan API Key Groq terlebih dahulu untuk memuat daftar model yang tersedia.',
       );
@@ -846,9 +872,10 @@ export async function fetchLiveFreeModels(
     const res = await cloudFetch({
       targetUrl: 'https://api.groq.com/openai/v1/models',
       method: 'GET',
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers: bearerHeaders,
       useLocalProxy: settings.useLocalProxy,
       signal,
+      serverKeyProvider,
     });
     if (!res.ok) {
       throw new Error(await extractReadableError(res, 'groq', 'models'));
@@ -935,15 +962,15 @@ export async function fetchLiveFreeModels(
         });
     };
 
-    if (apiKey || serverGeminiReady) {
+    if (apiKey || hasServerKey('gemini', serverKeys)) {
       try {
         const sdkRes = await fetch('/api/gemini-models', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withAppAccessHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ apiKey: apiKey || undefined }),
           signal,
         });
-        if (sdkRes.status !== 404) {
+        if (sdkRes.status !== 404 && !isAppAccessRejected(sdkRes)) {
           if (!sdkRes.ok) {
             throw new Error(
               await extractReadableError(sdkRes, 'gemini', 'models'),
@@ -994,9 +1021,10 @@ export async function fetchLiveFreeModels(
     const res = await cloudFetch({
       targetUrl: 'https://router.huggingface.co/v1/models',
       method: 'GET',
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      headers: bearerHeaders,
       useLocalProxy: settings.useLocalProxy,
       signal,
+      serverKeyProvider,
     });
     if (!res.ok) {
       throw new Error(await extractReadableError(res, 'huggingface', 'models'));
@@ -1065,13 +1093,14 @@ export async function fetchLiveFreeModels(
   const res = await cloudFetch({
     targetUrl: modelsUrl,
     method: 'GET',
-    headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+    headers: bearerHeaders,
     useLocalProxy: settings.useLocalProxy,
     signal,
+    serverKeyProvider,
   });
 
   if (!res.ok) {
-    if ((res.status === 401 || res.status === 403) && !apiKey) {
+    if ((res.status === 401 || res.status === 403) && !apiKey && !serverKeyProvider) {
       throw new Error(
         'Masukkan API Key / Token terlebih dahulu untuk memuat daftar model dari endpoint Custom Cloud ini.',
       );
@@ -1126,7 +1155,7 @@ export async function fetchLiveFreeModels(
  */
 export async function syncConfiguredProvidersModels(params: {
   settings: AiSettings;
-  serverGeminiReady: boolean;
+  serverGeminiReady: ServerKeyAvailability;
   includeKeylessPublic?: boolean;
   signal?: AbortSignal;
 }): Promise<Partial<Record<AiProviderId, AiModelOption[]>>> {
@@ -1166,7 +1195,7 @@ export async function syncConfiguredProvidersModels(params: {
 
 export async function testProviderConnection(
   settings: AiSettings,
-  serverGeminiReady = false,
+  serverGeminiReady: ServerKeyAvailability = false,
   cachedModels: Partial<Record<AiProviderId, AiModelOption[]>> = {},
   onModelsDiscovered?: (
     providerId: AiProviderId,
@@ -1219,7 +1248,7 @@ export async function testProviderConnection(
  */
 export async function testAutoRouteConnection(
   settings: AiSettings,
-  serverGeminiReady = false,
+  serverGeminiReady: ServerKeyAvailability = false,
   cachedModels: Partial<Record<AiProviderId, AiModelOption[]>> = {},
   onModelsDiscovered?: (
     providerId: AiProviderId,

@@ -20,6 +20,7 @@ import {
   KeyRound,
   ListTree,
   Loader2,
+  Lock,
   Menu,
   Moon,
   PenSquare,
@@ -27,6 +28,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   Square,
   Sun,
@@ -39,15 +41,20 @@ import { AI_PROVIDERS } from './config/aiProviders';
 import { AiGeneratorModal } from './components/AiGeneratorModal';
 import { AiRefineBar } from './components/AiRefineBar';
 import { AiSettingsModal } from './components/AiSettingsModal';
+import { AppAccessModal } from './components/AppAccessModal';
 import { CloudSyncModal } from './components/CloudSyncModal';
 import { PrdMarkdownPreview } from './components/PrdMarkdownPreview';
 import {
   buildAvailableAiCandidates,
-  checkServerGeminiStatus,
   generateAiCompletionStream,
   hasAnyConfiguredProvider,
   syncConfiguredProvidersModels,
 } from './services/aiClient';
+import {
+  checkServerAiStatus,
+  getAppAccessCode,
+  saveAppAccessCode,
+} from './services/appAccess';
 import {
   buildWorkspaceSignature,
   checkServerCloudDbStatus,
@@ -56,6 +63,7 @@ import {
   isCloudSyncConfigured,
   pushCloudDocuments,
   reconcileCloudDocuments,
+  shouldUseServerProxy,
 } from './services/cloudSyncService';
 import {
   buildDirectPromptPrdPrompts,
@@ -90,6 +98,7 @@ import type {
   PrdDocument,
   PrdVersionSnapshot,
   PrdWizardInput,
+  ServerAiKeys,
   ServerCloudDbStatus,
 } from './types/prd';
 import {
@@ -155,6 +164,8 @@ export function App() {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isCloudModalOpen, setIsCloudModalOpen] = useState<boolean>(false);
+  const [isAppAccessModalOpen, setIsAppAccessModalOpen] =
+    useState<boolean>(false);
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
   const [showExportMenu, setShowExportMenu] = useState<boolean>(false);
 
@@ -179,7 +190,9 @@ export function App() {
   const [loadingMode, setLoadingMode] = useState<LoadingMode>('create');
   const [loadingPhase, setLoadingPhase] = useState<1 | 2 | 3>(1);
   const [streamStatusLabel, setStreamStatusLabel] = useState<string>('');
-  const [serverGeminiReady, setServerGeminiReady] = useState<boolean>(false);
+  const [serverAiKeys, setServerAiKeys] = useState<ServerAiKeys>({});
+  const [appAccessRequired, setAppAccessRequired] = useState<boolean>(false);
+  const [appAccessGranted, setAppAccessGranted] = useState<boolean>(true);
   const [serverCheckDone, setServerCheckDone] = useState<boolean>(false);
   const [isInitialBooting, setIsInitialBooting] = useState<boolean>(true);
   const [isSyncingModelsBg, setIsSyncingModelsBg] = useState<boolean>(false);
@@ -289,7 +302,10 @@ export function App() {
 
     try {
       const wsSig = buildWorkspaceSignature(effSettings);
-      const preferServerProxy = effServerStatus.requiresAccessCode;
+      const preferServerProxy = shouldUseServerProxy(
+        effSettings,
+        effServerStatus,
+      );
       const remote = await fetchCloudDocuments(effSettings, {
         preferServerProxy,
       });
@@ -399,7 +415,12 @@ export function App() {
           const { syncedAt } = await pushCloudDocuments(
             effSettings,
             docsToPush,
-            { preferServerProxy: effServerStatus.requiresAccessCode },
+            {
+              preferServerProxy: shouldUseServerProxy(
+                effSettings,
+                effServerStatus,
+              ),
+            },
           );
           const wsSig = buildWorkspaceSignature(effSettings);
           const ledger = loadCloudSyncLedger();
@@ -456,7 +477,9 @@ export function App() {
     setCloudRuntimeState('syncing');
 
     try {
-      const { syncedAt } = await deleteCloudDocument(effSettings, docId);
+      const { syncedAt } = await deleteCloudDocument(effSettings, docId, {
+        preferServerProxy: shouldUseServerProxy(effSettings, effServerStatus),
+      });
       const ledger = loadCloudSyncLedger();
       const wsSynced = { ...(ledger.syncedMapByWorkspace[wsSig] ?? {}) };
       delete wsSynced[docId];
@@ -502,21 +525,89 @@ export function App() {
     }
   };
 
-  // Detect Server Cloud Database on startup & run initial cross-device sync + localStorage migration
+  const refreshServerCapabilities = async (options?: {
+    openModalIfLocked?: boolean;
+    runSync?: boolean;
+  }) => {
+    const [aiStatus, cloudStatus] = await Promise.all([
+      checkServerAiStatus(),
+      checkServerCloudDbStatus(),
+    ]);
+
+    const accessRequired =
+      aiStatus.accessRequired || Boolean(cloudStatus.requiresAppAccess);
+    const accessGranted = aiStatus.reachable
+      ? aiStatus.accessGranted
+      : !accessRequired;
+
+    setAppAccessRequired(accessRequired);
+    setAppAccessGranted(accessGranted);
+    setServerAiKeys(accessGranted ? aiStatus.providers : {});
+
+    serverCloudStatusRef.current = cloudStatus;
+    setServerCloudStatus(cloudStatus);
+
+    if (accessRequired && !accessGranted && options?.openModalIfLocked) {
+      setIsAppAccessModalOpen(true);
+    }
+
+    if (accessGranted) {
+      const activeServerProviders = (
+        ['gemini', 'groq', 'openrouter', 'huggingface', 'custom'] as AiProviderId[]
+      ).filter((id) => Boolean(aiStatus.providers[id]));
+
+      if (activeServerProviders.length > 0 || aiStatus.customBaseUrl) {
+        setAiSettings((prev) => {
+          const hasAnyBrowserKey = Object.values(prev.apiKeys).some((k) =>
+            Boolean(k?.trim()),
+          );
+          let nextProvider = prev.activeProvider;
+          if (
+            !hasAnyBrowserKey &&
+            !aiStatus.providers[prev.activeProvider] &&
+            activeServerProviders[0]
+          ) {
+            nextProvider = activeServerProviders[0];
+          }
+          const nextCustomBaseUrl =
+            !prev.customBaseUrl.trim() && aiStatus.customBaseUrl
+              ? aiStatus.customBaseUrl
+              : prev.customBaseUrl;
+
+          if (
+            nextProvider === prev.activeProvider &&
+            nextCustomBaseUrl === prev.customBaseUrl
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            activeProvider: nextProvider,
+            customBaseUrl: nextCustomBaseUrl,
+          };
+        });
+      }
+    }
+
+    if (options?.runSync) {
+      await runCloudReconcile({
+        overrideServerStatus: cloudStatus,
+        silent: false,
+      });
+    }
+
+    return { aiStatus, cloudStatus, accessGranted };
+  };
+
+  // Detect Server AI keys, App Access Gate & Cloud Database on startup
   useEffect(() => {
     let active = true;
-    checkServerCloudDbStatus()
-      .then(async (status) => {
-        if (!active) return;
-        serverCloudStatusRef.current = status;
-        setServerCloudStatus(status);
-        await runCloudReconcile({
-          overrideServerStatus: status,
-          silent: false,
-        });
-      })
+    refreshServerCapabilities({ openModalIfLocked: true, runSync: true })
       .catch(() => {
         if (active) setCloudRuntimeState('local-only');
+      })
+      .finally(() => {
+        if (active) setServerCheckDone(true);
       });
 
     return () => {
@@ -559,41 +650,44 @@ export function App() {
     saveAiSettings(aiSettings);
   }, [aiSettings]);
 
-  // Check if server .env has GEMINI_API_KEY configured via @google/genai
-  useEffect(() => {
-    let active = true;
-    checkServerGeminiStatus()
-      .then((ready) => {
-        if (!active) return;
-        setServerGeminiReady(ready);
-        if (ready) {
-          setAiSettings((prev) => {
-            const hasAnyBrowserKey = Object.values(prev.apiKeys).some((k) =>
-              Boolean(k?.trim()),
-            );
-            if (!hasAnyBrowserKey && prev.activeProvider !== 'gemini') {
-              return {
-                ...prev,
-                activeProvider: 'gemini',
-              };
-            }
-            return prev;
-          });
-        }
-      })
-      .finally(() => {
-        if (active) setServerCheckDone(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const handleVerifyAppAccessCode = async (code: string): Promise<boolean> => {
+    const previousCode = getAppAccessCode();
+    saveAppAccessCode(code);
+    const { accessGranted } = await refreshServerCapabilities({
+      openModalIfLocked: false,
+      runSync: true,
+    });
+    if (!accessGranted) {
+      saveAppAccessCode(previousCode);
+      return false;
+    }
+    setBannerMessage({
+      type: 'info',
+      text: 'Akses server aktif. API Key AI dan Cloud Database siap digunakan di perangkat ini.',
+    });
+    return true;
+  };
+
+  const handleRevokeAppAccessCode = async (): Promise<void> => {
+    saveAppAccessCode('');
+    await refreshServerCapabilities({
+      openModalIfLocked: false,
+      runSync: false,
+    });
+    setCloudRuntimeState('local-only');
+    setCloudErrorMsg(null);
+    setBannerMessage({
+      type: 'info',
+      text: 'Kode akses server dihapus dari perangkat ini.',
+    });
+  };
 
   // Automatically fetch live available models for all configured providers on startup & when keys/endpoints change
   const apiKeysSignature = JSON.stringify(aiSettings.apiKeys);
+  const serverAiKeysSignature = JSON.stringify(serverAiKeys);
   useEffect(() => {
     if (!serverCheckDone) return;
-    if (!hasAnyConfiguredProvider(aiSettings, serverGeminiReady)) return;
+    if (!hasAnyConfiguredProvider(aiSettings, serverAiKeys)) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -601,7 +695,7 @@ export function App() {
       try {
         const discovered = await syncConfiguredProvidersModels({
           settings: aiSettings,
-          serverGeminiReady,
+          serverGeminiReady: serverAiKeys,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
@@ -647,7 +741,7 @@ export function App() {
     };
   }, [
     serverCheckDone,
-    serverGeminiReady,
+    serverAiKeysSignature,
     apiKeysSignature,
     aiSettings.customBaseUrl,
     aiSettings.useLocalProxy,
@@ -685,14 +779,18 @@ export function App() {
   const availableCandidates = useMemo(
     () =>
       buildAvailableAiCandidates(aiSettings, {
-        serverGeminiReady,
+        serverGeminiReady: serverAiKeys,
         cachedModels,
       }),
-    [aiSettings, serverGeminiReady, cachedModels],
+    [aiSettings, serverAiKeys, cachedModels],
   );
   const hasActiveApiKey = useMemo(
-    () => hasAnyConfiguredProvider(aiSettings, serverGeminiReady),
-    [aiSettings, serverGeminiReady],
+    () => hasAnyConfiguredProvider(aiSettings, serverAiKeys),
+    [aiSettings, serverAiKeys],
+  );
+  const activeServerAiProviderCount = useMemo(
+    () => Object.values(serverAiKeys).filter(Boolean).length,
+    [serverAiKeys],
   );
 
   const updateDocumentById = (
@@ -837,7 +935,7 @@ export function App() {
     try {
       const result = await generateAiCompletionStream({
         settings: aiSettings,
-        serverGeminiReady,
+        serverGeminiReady: serverAiKeys,
         cachedModels,
         onModelsDiscovered: handleUpdateCachedModels,
         systemPrompt,
@@ -1046,7 +1144,7 @@ export function App() {
     try {
       const result = await generateAiCompletionStream({
         settings: aiSettings,
-        serverGeminiReady,
+        serverGeminiReady: serverAiKeys,
         cachedModels,
         onModelsDiscovered: handleUpdateCachedModels,
         systemPrompt,
@@ -1264,6 +1362,12 @@ export function App() {
       const { syncedAt } = await pushCloudDocuments(
         targetSettings,
         currentDocs,
+        {
+          preferServerProxy: shouldUseServerProxy(
+            targetSettings,
+            serverCloudStatusRef.current,
+          ),
+        },
       );
       const wsSig = buildWorkspaceSignature(targetSettings);
       const ledger = loadCloudSyncLedger();
@@ -1371,6 +1475,38 @@ export function App() {
 
           {/* Right Controls */}
           <div className='flex items-center gap-1.5 sm:gap-2 shrink-0'>
+            {/* App Access Code Pill (shown when server sets APP_ACCESS_CODE) */}
+            {appAccessRequired && (
+              <button
+                type='button'
+                onClick={() => setIsAppAccessModalOpen(true)}
+                aria-label={
+                  appAccessGranted
+                    ? 'Kelola Kode Akses Server (Aktif)'
+                    : 'Masukkan Kode Akses Server'
+                }
+                title={
+                  appAccessGranted
+                    ? 'Akses Server Aktif — Klik untuk kelola kode akses'
+                    : 'Masukkan Kode Akses Server untuk mengaktifkan AI & Cloud DB'
+                }
+                className={`cursor-pointer inline-flex items-center justify-center gap-1.5 min-w-10 min-h-10 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                  appAccessGranted
+                    ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 hover:bg-teal-100/70 dark:hover:bg-teal-900/50'
+                    : 'border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/70'
+                }`}
+              >
+                {appAccessGranted ? (
+                  <ShieldCheck className='w-4 h-4 shrink-0' aria-hidden='true' />
+                ) : (
+                  <Lock className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+                )}
+                {!appAccessGranted && (
+                  <span className='hidden md:inline'>Buka Akses</span>
+                )}
+              </button>
+            )}
+
             {/* Cloud Database & Cross-Device Sync Pill (Tablet/Desktop) */}
             <button
               type='button'
@@ -2350,6 +2486,16 @@ export function App() {
       </div>
 
       {/* Modals */}
+      <AppAccessModal
+        isOpen={isAppAccessModalOpen}
+        onClose={() => setIsAppAccessModalOpen(false)}
+        accessGranted={appAccessGranted}
+        activeProviderCount={activeServerAiProviderCount}
+        cloudConfigured={serverCloudStatus.configuredOnServer}
+        onVerifyAccessCode={handleVerifyAppAccessCode}
+        onRevokeAccessCode={handleRevokeAppAccessCode}
+      />
+
       <AiSettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -2357,7 +2503,7 @@ export function App() {
         onChangeSettings={setAiSettings}
         cachedModels={cachedModels}
         onUpdateCachedModels={handleUpdateCachedModels}
-        serverGeminiReady={serverGeminiReady}
+        serverAiKeys={serverAiKeys}
       />
 
       <AiGeneratorModal
@@ -2369,7 +2515,7 @@ export function App() {
           setIsSettingsOpen(true);
         }}
         onGenerate={handleWizardGenerate}
-        serverGeminiReady={serverGeminiReady}
+        serverAiKeys={serverAiKeys}
         cachedModels={cachedModels}
       />
 
