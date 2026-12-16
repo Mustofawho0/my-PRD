@@ -22,6 +22,7 @@ import {
   getViteEnvSupabaseDefaults,
   isCloudSyncConfigured,
   SUPABASE_SCHEMA_SQL,
+  WorkspacePinValidationError,
 } from '../services/cloudSyncService';
 import type {
   CloudSyncRuntimeState,
@@ -66,13 +67,23 @@ export function CloudSyncModal({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [pinValidationError, setPinValidationError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     if (isOpen) {
       setDraft(settings);
       setLocalFeedback(null);
+      setPinValidationError(
+        runtimeState === 'error' &&
+          errorMessage &&
+          /\bpin\b|kode\s*(?:rahasia|akses\s*workspace)/i.test(errorMessage)
+          ? errorMessage
+          : null,
+      );
     }
-  }, [isOpen, settings]);
+  }, [isOpen, settings, runtimeState, errorMessage]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -105,16 +116,38 @@ export function CloudSyncModal({
     }
   };
 
+  const validateDraftIdentityBeforeSync = (
+    normalized: CloudSyncSettings,
+  ): string | null => {
+    if (!normalized.enabled) return null;
+    if (
+      normalized.mode === 'server-auto' &&
+      serverStatus.requiresAccessCode &&
+      !normalized.passcode.trim()
+    ) {
+      return 'Server mewajibkan PIN / Kode Rahasia untuk mengakses Workspace Cloud Database. Masukkan PIN terlebih dahulu.';
+    }
+    return null;
+  };
+
   const handleSaveAndSync = async () => {
     setIsBusy(true);
     setLocalFeedback(null);
+    setPinValidationError(null);
     try {
       const normalized: CloudSyncSettings = {
         ...draft,
         workspaceId: draft.workspaceId.trim() || 'default',
+        passcode: draft.passcode.trim(),
         customSupabaseUrl: draft.customSupabaseUrl.trim(),
         customSupabaseAnonKey: draft.customSupabaseAnonKey.trim(),
       };
+      const preCheckErr = validateDraftIdentityBeforeSync(normalized);
+      if (preCheckErr) {
+        setPinValidationError(preCheckErr);
+        setLocalFeedback({ type: 'error', text: preCheckErr });
+        return;
+      }
       await onApplySettingsAndSync(normalized);
       if (isCloudSyncConfigured(normalized, serverStatus)) {
         setLocalFeedback({
@@ -128,12 +161,19 @@ export function CloudSyncModal({
         });
       }
     } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menghubungkan ke Database Cloud.';
+      if (
+        err instanceof WorkspacePinValidationError ||
+        /\bpin\b|kode\s*(?:rahasia|akses\s*workspace)/i.test(message)
+      ) {
+        setPinValidationError(message);
+      }
       setLocalFeedback({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal menghubungkan ke Database Cloud.',
+        text: message,
       });
     } finally {
       setIsBusy(false);
@@ -143,25 +183,40 @@ export function CloudSyncModal({
   const handleForceUpload = async () => {
     setIsBusy(true);
     setLocalFeedback(null);
+    setPinValidationError(null);
     try {
       const normalized: CloudSyncSettings = {
         ...draft,
         workspaceId: draft.workspaceId.trim() || 'default',
+        passcode: draft.passcode.trim(),
         customSupabaseUrl: draft.customSupabaseUrl.trim(),
         customSupabaseAnonKey: draft.customSupabaseAnonKey.trim(),
       };
+      const preCheckErr = validateDraftIdentityBeforeSync(normalized);
+      if (preCheckErr) {
+        setPinValidationError(preCheckErr);
+        setLocalFeedback({ type: 'error', text: preCheckErr });
+        return;
+      }
       await onForceUploadLocalToCloud(normalized);
       setLocalFeedback({
         type: 'success',
         text: `Berhasil mengunggah ${documentCount} dokumen dari perangkat ini ke Workspace "${normalized.workspaceId}" di Cloud!`,
       });
     } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunggah dokumen lokal ke Cloud.';
+      if (
+        err instanceof WorkspacePinValidationError ||
+        /\bpin\b|kode\s*(?:rahasia|akses\s*workspace)/i.test(message)
+      ) {
+        setPinValidationError(message);
+      }
       setLocalFeedback({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal mengunggah dokumen lokal ke Cloud.',
+        text: message,
       });
     } finally {
       setIsBusy(false);
@@ -568,12 +623,13 @@ export function CloudSyncModal({
                       id='cloud-workspace-id'
                       type='text'
                       value={draft.workspaceId}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setDraft((prev) => ({
                           ...prev,
                           workspaceId: e.target.value,
-                        }))
-                      }
+                        }));
+                        if (pinValidationError) setPinValidationError(null);
+                      }}
                       placeholder='default'
                       className='w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
                     />
@@ -598,15 +654,26 @@ export function CloudSyncModal({
                         id='cloud-workspace-pin'
                         type={showPasscode ? 'text' : 'password'}
                         value={draft.passcode}
-                        onChange={(e) =>
+                        aria-invalid={Boolean(pinValidationError)}
+                        aria-describedby={
+                          pinValidationError
+                            ? 'cloud-workspace-pin-error'
+                            : undefined
+                        }
+                        onChange={(e) => {
                           setDraft((prev) => ({
                             ...prev,
                             passcode: e.target.value,
-                          }))
-                        }
+                          }));
+                          if (pinValidationError) setPinValidationError(null);
+                        }}
                         placeholder='Kosongkan atau isi PIN rahasia...'
                         autoComplete='off'
-                        className='w-full pl-3.5 pr-10 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                        className={`w-full pl-3.5 pr-10 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-950 border text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 ${
+                          pinValidationError
+                            ? 'border-red-400 dark:border-red-700 focus:ring-red-500'
+                            : 'border-slate-300 dark:border-slate-700 focus:ring-teal-600'
+                        }`}
                       />
                       <button
                         type='button'
@@ -625,6 +692,20 @@ export function CloudSyncModal({
                     </div>
                   </div>
                 </div>
+
+                {pinValidationError && (
+                  <div
+                    id='cloud-workspace-pin-error'
+                    role='alert'
+                    className='flex items-start gap-2 p-3 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs font-medium text-red-900 dark:text-red-200'
+                  >
+                    <AlertCircle
+                      className='w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400'
+                      aria-hidden='true'
+                    />
+                    <span>{pinValidationError}</span>
+                  </div>
+                )}
 
                 <p className='text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed'>
                   Masukkan <strong>ID Workspace</strong> dan <strong>PIN</strong> yang sama di HP maupun Laptop untuk menyinkronkan daftar PRD yang sama. Kombinasi ID + PIN di-hash secara kriptografis (SHA-256) sehingga ruang kerja Anda terlindungi dari pengunjung lain di URL publik Vercel.

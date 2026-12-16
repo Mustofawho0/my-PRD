@@ -3,15 +3,22 @@ import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deriveServerWorkspaceKey,
+  deriveServerWorkspaceMetaKey,
+  deriveServerWorkspacePinHash,
   handleCloudDbRequest,
   resolveServerBackend,
 } from '../../api/cloud-db';
 import {
   buildWorkspaceSignature,
   computeBrowserWorkspaceKey,
+  computeBrowserWorkspaceMetaKey,
+  computeBrowserWorkspacePinHash,
   fetchCloudDocuments,
   pushCloudDocuments,
   reconcileCloudDocuments,
+  registerDirectWorkspacePinLock,
+  verifyDirectWorkspacePinLock,
+  WorkspacePinValidationError,
 } from '../services/cloudSyncService';
 import {
   createStarterPrdDocument,
@@ -515,5 +522,289 @@ describe('Vercel Serverless Handler (/api/cloud-db): Multi-Provider & Security V
       expect(call.headers['x-client-info']).toMatch(/prd-studio-ws\/[a-f0-9]{64}/);
       expect(call.headers).not.toHaveProperty('x-workspace-key');
     }
+  });
+
+  it('validates per-workspace PIN lock in both directions (PIN required/wrong AND PIN rejected on non-PIN workspace) plus legacy workspaces', async () => {
+    // Parity check between browser WebCrypto and Node server crypto for meta & pin hash
+    expect(await computeBrowserWorkspaceMetaKey('Tim-Alpha')).toBe(
+      deriveServerWorkspaceMetaKey({ workspaceId: 'tim-alpha' }),
+    );
+    expect(
+      await computeBrowserWorkspacePinHash({
+        workspaceId: 'Tim-Alpha',
+        passcode: '1234',
+      }),
+    ).toBe(
+      deriveServerWorkspacePinHash({
+        workspaceId: 'tim-alpha',
+        passcode: '1234',
+      }),
+    );
+
+    const inMemoryRedisHash = new Map<string, Map<string, string>>();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const commands = JSON.parse(String(init?.body ?? '[]')) as string[][];
+        const pipelineOut: Array<{ result: unknown }> = [];
+
+        for (const cmd of commands) {
+          const [op, key, field, val] = cmd;
+          if (op === 'HSET') {
+            if (!inMemoryRedisHash.has(key)) {
+              inMemoryRedisHash.set(key, new Map());
+            }
+            inMemoryRedisHash.get(key)!.set(field, val);
+            pipelineOut.push({ result: 1 });
+          } else if (op === 'HGETALL') {
+            const bucket = inMemoryRedisHash.get(key);
+            const flat: string[] = [];
+            if (bucket) {
+              for (const [f, v] of bucket.entries()) {
+                flat.push(f, v);
+              }
+            }
+            pipelineOut.push({ result: flat });
+          } else if (op === 'HDEL') {
+            inMemoryRedisHash.get(key)?.delete(field);
+            pipelineOut.push({ result: 1 });
+          }
+        }
+
+        return new Response(JSON.stringify(pipelineOut), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+
+    const mockEnv = {
+      KV_REST_API_URL: 'https://mock-kv.upstash.io',
+      KV_REST_API_TOKEN: 'kv-secret',
+    };
+
+    // --- Case A: Workspace created WITH PIN ---
+    const createWithPin = createMockNodeReqRes({
+      method: 'POST',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-pin', 'x-workspace-passcode': 'rahasia-123' },
+      body: { documents: [makeDoc({ id: 'prd-pin-1', title: 'PRD Terproteksi PIN' })] },
+    });
+    await handleCloudDbRequest(createWithPin.req, createWithPin.res, mockEnv);
+    expect(createWithPin.getStatus()).toBe(200);
+
+    // Accessing PIN-protected workspace with EMPTY PIN -> 401 WORKSPACE_PIN_REQUIRED
+    const emptyPinAttempt = createMockNodeReqRes({
+      method: 'GET',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-pin', 'x-workspace-passcode': '' },
+    });
+    await handleCloudDbRequest(emptyPinAttempt.req, emptyPinAttempt.res, mockEnv);
+    expect(emptyPinAttempt.getStatus()).toBe(401);
+    expect(emptyPinAttempt.getJson()).toMatchObject({
+      code: 'WORKSPACE_PIN_REQUIRED',
+    });
+
+    // Accessing PIN-protected workspace with WRONG PIN -> 401 WORKSPACE_PIN_INVALID
+    const wrongPinAttempt = createMockNodeReqRes({
+      method: 'GET',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-pin', 'x-workspace-passcode': 'salah-999' },
+    });
+    await handleCloudDbRequest(wrongPinAttempt.req, wrongPinAttempt.res, mockEnv);
+    expect(wrongPinAttempt.getStatus()).toBe(401);
+    expect(wrongPinAttempt.getJson()).toMatchObject({
+      code: 'WORKSPACE_PIN_INVALID',
+    });
+
+    // Accessing PIN-protected workspace with CORRECT PIN -> 200 OK
+    const validPinAttempt = createMockNodeReqRes({
+      method: 'GET',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-pin', 'x-workspace-passcode': 'rahasia-123' },
+    });
+    await handleCloudDbRequest(validPinAttempt.req, validPinAttempt.res, mockEnv);
+    expect(validPinAttempt.getStatus()).toBe(200);
+    expect(
+      (validPinAttempt.getJson() as { documents: Array<{ id: string }> }).documents.map(
+        (d) => d.id,
+      ),
+    ).toEqual(['prd-pin-1']);
+
+    // --- Case B: Workspace created WITHOUT PIN ("begitupun sebaliknya") ---
+    const createNoPin = createMockNodeReqRes({
+      method: 'POST',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-terbuka', 'x-workspace-passcode': '' },
+      body: { documents: [makeDoc({ id: 'prd-open-1', title: 'PRD Tanpa PIN' })] },
+    });
+    await handleCloudDbRequest(createNoPin.req, createNoPin.res, mockEnv);
+    expect(createNoPin.getStatus()).toBe(200);
+
+    // Providing a PIN for a workspace that has NO PIN -> 401 WORKSPACE_PIN_NOT_USED
+    const unexpectedPinAttempt = createMockNodeReqRes({
+      method: 'GET',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-terbuka', 'x-workspace-passcode': '1234' },
+    });
+    await handleCloudDbRequest(
+      unexpectedPinAttempt.req,
+      unexpectedPinAttempt.res,
+      mockEnv,
+    );
+    expect(unexpectedPinAttempt.getStatus()).toBe(401);
+    expect(unexpectedPinAttempt.getJson()).toMatchObject({
+      code: 'WORKSPACE_PIN_NOT_USED',
+    });
+
+    // Accessing non-PIN workspace with EMPTY PIN -> 200 OK
+    const validNoPinAttempt = createMockNodeReqRes({
+      method: 'GET',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'tim-terbuka', 'x-workspace-passcode': '' },
+    });
+    await handleCloudDbRequest(validNoPinAttempt.req, validNoPinAttempt.res, mockEnv);
+    expect(validNoPinAttempt.getStatus()).toBe(200);
+
+    // --- Case C: Legacy non-PIN workspace (has docs in DB before meta existed) ---
+    const legacyNoPinWsKey = deriveServerWorkspaceKey({
+      workspaceId: 'legacy-nopin',
+      passcode: '',
+    });
+    inMemoryRedisHash.set(
+      `prd_studio:v1:ws:${legacyNoPinWsKey}`,
+      new Map([['prd-legacy-1', JSON.stringify(makeDoc({ id: 'prd-legacy-1' }))]]),
+    );
+
+    const legacyPinAttempt = createMockNodeReqRes({
+      method: 'GET',
+      url: '/api/cloud-db',
+      headers: { 'x-workspace-id': 'legacy-nopin', 'x-workspace-passcode': '5555' },
+    });
+    await handleCloudDbRequest(legacyPinAttempt.req, legacyPinAttempt.res, mockEnv);
+    expect(legacyPinAttempt.getStatus()).toBe(401);
+    expect(legacyPinAttempt.getJson()).toMatchObject({
+      code: 'WORKSPACE_PIN_NOT_USED',
+    });
+  });
+
+  it('surfaces WorkspacePinValidationError on client for both server proxy and direct Supabase mode', async () => {
+    // 1. Server proxy 401 -> WorkspacePinValidationError
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            code: 'WORKSPACE_PIN_INVALID',
+            error: 'PIN / Kode Rahasia untuk Workspace "tim-pin" salah.',
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+
+    await expect(
+      fetchCloudDocuments(
+        { ...DEFAULT_CLOUD_SYNC_SETTINGS, workspaceId: 'tim-pin', passcode: 'salah' },
+        { preferServerProxy: true },
+      ),
+    ).rejects.toMatchObject({
+      name: 'WorkspacePinValidationError',
+      code: 'WORKSPACE_PIN_INVALID',
+    });
+
+    // 2. Direct Supabase verifyDirectWorkspacePinLock + registerDirectWorkspacePinLock
+    const tableRows = new Map<string, Record<string, unknown>>();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url,
+        );
+        const method = (init?.method || 'GET').toUpperCase();
+        if (method === 'POST') {
+          const rows = JSON.parse(String(init?.body ?? '[]')) as Array<
+            Record<string, unknown>
+          >;
+          for (const row of rows) {
+            tableRows.set(`${row.workspace_key}::${row.doc_id}`, row);
+          }
+          return new Response('[]', {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+
+        const wsParam = (url.searchParams.get('workspace_key') || '').replace(/^eq\./, '');
+        const docParam = (url.searchParams.get('doc_id') || '').replace(/^eq\./, '');
+        const matched: Array<Record<string, unknown>> = [];
+        for (const row of tableRows.values()) {
+          if (wsParam && row.workspace_key !== wsParam) continue;
+          if (docParam && row.doc_id !== docParam) continue;
+          matched.push(row);
+        }
+        return new Response(JSON.stringify(matched), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+
+    const baseDirect = {
+      ...DEFAULT_CLOUD_SYNC_SETTINGS,
+      mode: 'custom-supabase' as const,
+      customSupabaseUrl: 'https://myproj.supabase.co',
+      customSupabaseAnonKey: 'sb_publishable_testKeyOpaqueFormat_12345',
+    };
+
+    // Register workspace with PIN
+    await registerDirectWorkspacePinLock({
+      ...baseDirect,
+      workspaceId: 'ws-direct-pin',
+      passcode: '4321',
+    });
+
+    await expect(
+      verifyDirectWorkspacePinLock({
+        ...baseDirect,
+        workspaceId: 'ws-direct-pin',
+        passcode: '0000',
+      }),
+    ).rejects.toBeInstanceOf(WorkspacePinValidationError);
+
+    await expect(
+      verifyDirectWorkspacePinLock({
+        ...baseDirect,
+        workspaceId: 'ws-direct-pin',
+        passcode: '',
+      }),
+    ).rejects.toMatchObject({ code: 'WORKSPACE_PIN_REQUIRED' });
+
+    await expect(
+      verifyDirectWorkspacePinLock({
+        ...baseDirect,
+        workspaceId: 'ws-direct-pin',
+        passcode: '4321',
+      }),
+    ).resolves.toEqual({ hasExistingMeta: true });
+
+    // Register workspace without PIN and reject non-empty PIN
+    await registerDirectWorkspacePinLock({
+      ...baseDirect,
+      workspaceId: 'ws-direct-open',
+      passcode: '',
+    });
+
+    await expect(
+      verifyDirectWorkspacePinLock({
+        ...baseDirect,
+        workspaceId: 'ws-direct-open',
+        passcode: '9999',
+      }),
+    ).rejects.toMatchObject({ code: 'WORKSPACE_PIN_NOT_USED' });
   });
 });

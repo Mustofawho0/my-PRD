@@ -3,7 +3,6 @@ import {
   AlertCircle,
   BookOpen,
   Check,
-  ChevronDown,
   Cloud,
   CloudOff,
   Columns2,
@@ -67,7 +66,10 @@ import {
   isCloudSyncConfigured,
   pushCloudDocuments,
   reconcileCloudDocuments,
+  registerDirectWorkspacePinLock,
   shouldUseServerProxy,
+  verifyDirectWorkspacePinLock,
+  WorkspacePinValidationError,
 } from './services/cloudSyncService';
 import {
   buildDirectPromptPrdPrompts,
@@ -168,8 +170,9 @@ export function App() {
   >(() => loadCachedModels());
 
   const [viewMode, setViewMode] = useState<ViewMode>('preview');
-  const [showOutline, setShowOutline] = useState<boolean>(true);
-  const [showMobileOutline, setShowMobileOutline] = useState<boolean>(false);
+  const [showOutline, setShowOutline] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -374,6 +377,7 @@ export function App() {
     overrideServerStatus?: ServerCloudDbStatus;
     silent?: boolean;
     throwOnError?: boolean;
+    preserveStateOnPinError?: boolean;
   }): Promise<void> => {
     const effSettings = params?.overrideSettings ?? cloudSettingsRef.current;
     const effServerStatus =
@@ -387,6 +391,8 @@ export function App() {
 
     if (syncInFlightRef.current && params?.silent) return;
     const resetEpoch = workspaceResetEpochRef.current;
+    const prevRuntimeState = cloudRuntimeState;
+    const prevErrorMsg = cloudErrorMsg;
     syncInFlightRef.current = true;
     setCloudRuntimeState('syncing');
     setCloudErrorMsg(null);
@@ -397,6 +403,11 @@ export function App() {
         effSettings,
         effServerStatus,
       );
+      const directMetaCheck = await verifyDirectWorkspacePinLock(effSettings, {
+        preferServerProxy,
+      });
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+
       const remote = await fetchCloudDocuments(effSettings, {
         preferServerProxy,
       });
@@ -421,6 +432,16 @@ export function App() {
 
       if (reconciled.documentsToUpload.length > 0) {
         await pushCloudDocuments(effSettings, reconciled.documentsToUpload, {
+          preferServerProxy,
+        });
+      }
+
+      if (
+        !preferServerProxy &&
+        !directMetaCheck.hasExistingMeta &&
+        (remote.documents.length > 0 || reconciled.documentsToUpload.length > 0)
+      ) {
+        await registerDirectWorkspacePinLock(effSettings, {
           preferServerProxy,
         });
       }
@@ -457,6 +478,17 @@ export function App() {
           bannerText:
             'Kode akses server tidak valid atau telah dicabut. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
         });
+        if (params?.throwOnError) {
+          throw err;
+        }
+        return;
+      }
+      if (
+        err instanceof WorkspacePinValidationError &&
+        params?.preserveStateOnPinError
+      ) {
+        setCloudRuntimeState(prevRuntimeState);
+        setCloudErrorMsg(prevErrorMsg);
         if (params?.throwOnError) {
           throw err;
         }
@@ -1532,23 +1564,31 @@ export function App() {
   const handleApplyCloudSettingsAndSync = async (
     nextSettings: CloudSyncSettings,
   ) => {
-    cloudSettingsRef.current = nextSettings;
-    setCloudSettings(nextSettings);
-    saveCloudSyncSettings(nextSettings);
+    if (!isCloudSyncConfigured(nextSettings, serverCloudStatusRef.current)) {
+      cloudSettingsRef.current = nextSettings;
+      setCloudSettings(nextSettings);
+      saveCloudSyncSettings(nextSettings);
+      setCloudRuntimeState('local-only');
+      setCloudErrorMsg(null);
+      return;
+    }
+
+    // Validate Workspace ID + PIN & reconcile BEFORE overwriting saved cloud settings,
+    // so a wrong/missing/unexpected PIN never corrupts the active working configuration.
     await runCloudReconcile({
       overrideSettings: nextSettings,
       silent: false,
       throwOnError: true,
+      preserveStateOnPinError: true,
     });
+    cloudSettingsRef.current = nextSettings;
+    setCloudSettings(nextSettings);
+    saveCloudSyncSettings(nextSettings);
   };
 
   const handleForceUploadLocalToCloud = async (
     targetSettings: CloudSyncSettings,
   ) => {
-    cloudSettingsRef.current = targetSettings;
-    setCloudSettings(targetSettings);
-    saveCloudSyncSettings(targetSettings);
-
     if (!isCloudSyncConfigured(targetSettings, serverCloudStatusRef.current)) {
       throw new Error(
         'Konfigurasi Database Cloud belum lengkap. Hubungkan Vercel Storage atau isi URL & Anon Key Supabase terlebih dahulu.',
@@ -1556,20 +1596,37 @@ export function App() {
     }
 
     const resetEpoch = workspaceResetEpochRef.current;
+    const prevRuntimeState = cloudRuntimeState;
+    const prevErrorMsg = cloudErrorMsg;
     setCloudRuntimeState('syncing');
     try {
+      const preferServerProxy = shouldUseServerProxy(
+        targetSettings,
+        serverCloudStatusRef.current,
+      );
+      const directMetaCheck = await verifyDirectWorkspacePinLock(
+        targetSettings,
+        { preferServerProxy },
+      );
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+
       const currentDocs = documentsRef.current;
       const { syncedAt } = await pushCloudDocuments(
         targetSettings,
         currentDocs,
-        {
-          preferServerProxy: shouldUseServerProxy(
-            targetSettings,
-            serverCloudStatusRef.current,
-          ),
-        },
+        { preferServerProxy },
       );
       if (resetEpoch !== workspaceResetEpochRef.current) return;
+
+      if (!preferServerProxy && !directMetaCheck.hasExistingMeta && currentDocs.length > 0) {
+        await registerDirectWorkspacePinLock(targetSettings, {
+          preferServerProxy,
+        });
+      }
+
+      cloudSettingsRef.current = targetSettings;
+      setCloudSettings(targetSettings);
+      saveCloudSyncSettings(targetSettings);
 
       const wsSig = buildWorkspaceSignature(targetSettings);
       const ledger = loadCloudSyncLedger();
@@ -1604,6 +1661,11 @@ export function App() {
           bannerText:
             'Kode akses server tidak valid atau telah dicabut. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
         });
+        throw err;
+      }
+      if (err instanceof WorkspacePinValidationError) {
+        setCloudRuntimeState(prevRuntimeState);
+        setCloudErrorMsg(prevErrorMsg);
         throw err;
       }
       const offline = isNetworkOfflineError(err);
@@ -2507,87 +2569,23 @@ export function App() {
                     </div>
 
                     {viewMode === 'preview' && tocHeadings.length > 0 && (
-                      <>
-                        {/* Mobile & Tablet Collapsible Outline Toggle */}
-                        <button
-                          type='button'
-                          onClick={() => setShowMobileOutline((prev) => !prev)}
-                          aria-expanded={showMobileOutline}
-                          aria-label='Tampilkan atau sembunyikan Daftar Isi'
-                          className={`cursor-pointer xl:hidden inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                            showMobileOutline
-                              ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <ListTree className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
-                          <span>Daftar Isi ({tocHeadings.length})</span>
-                          <ChevronDown
-                            className={`w-3.5 h-3.5 shrink-0 transition-transform ${
-                              showMobileOutline ? 'rotate-180' : ''
-                            }`}
-                            aria-hidden='true'
-                          />
-                        </button>
-
-                        {/* Wide Desktop Sticky Outline Toggle */}
-                        <button
-                          type='button'
-                          onClick={() => setShowOutline((prev) => !prev)}
-                          aria-pressed={showOutline}
-                          aria-label='Tampilkan atau sembunyikan Daftar Isi'
-                          className={`cursor-pointer hidden xl:inline-flex items-center gap-1.5 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
-                            showOutline
-                              ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <ListTree className='w-3.5 h-3.5' aria-hidden='true' />
-                          <span>Outline</span>
-                        </button>
-                      </>
+                      <button
+                        type='button'
+                        onClick={() => setShowOutline((prev) => !prev)}
+                        aria-pressed={showOutline}
+                        aria-label='Tampilkan atau sembunyikan Daftar Isi'
+                        className={`cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                          showOutline
+                            ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <ListTree className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+                        <span>Daftar Isi</span>
+                      </button>
                     )}
                   </div>
                 </div>
-
-                {/* Mobile & Tablet Collapsible Table of Contents */}
-                {viewMode === 'preview' &&
-                  showMobileOutline &&
-                  tocHeadings.length > 0 && (
-                    <nav
-                      aria-label='Daftar Isi Dokumen PRD Mobile'
-                      className='no-print xl:hidden rounded-2xl border border-teal-200 dark:border-teal-900/70 bg-white dark:bg-slate-900 p-3.5 max-h-64 overflow-y-auto shadow-2xs'
-                    >
-                      <div className='flex items-center justify-between gap-2 mb-2'>
-                        <h4 className='text-xs font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300'>
-                          Daftar Isi PRD
-                        </h4>
-                        <button
-                          type='button'
-                          onClick={() => setShowMobileOutline(false)}
-                          className='cursor-pointer text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 px-2 py-1 rounded-md'
-                        >
-                          Tutup
-                        </button>
-                      </div>
-                      <ul className='space-y-1 text-xs'>
-                        {tocHeadings.map((h, index) => (
-                          <li
-                            key={`mobile-${h.id}-${index}`}
-                            className={h.level === 3 ? 'pl-3.5' : ''}
-                          >
-                            <a
-                              href={`#${h.id}`}
-                              onClick={() => setShowMobileOutline(false)}
-                              className='block py-1.5 px-2 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 hover:text-teal-800 dark:hover:text-teal-300 line-clamp-2 transition-colors'
-                            >
-                              {h.text}
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    </nav>
-                  )}
 
                 {/* AI Co-Pilot Refine Bar */}
                 <AiRefineBar
@@ -2707,33 +2705,54 @@ export function App() {
                     )}
                   </div>
 
-                  {/* Sticky Outline / Table of Contents */}
+                  {/* Right-Side Sticky Outline / Table of Contents (Right Drawer on Mobile) */}
                   {viewMode === 'preview' &&
                     showOutline &&
                     tocHeadings.length > 0 && (
-                      <nav
-                        aria-label='Daftar Isi Dokumen PRD'
-                        className='no-print hidden xl:block sticky top-24 w-64 shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 max-h-[calc(100vh-7.5rem)] overflow-y-auto'
-                      >
-                        <h4 className='text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3'>
-                          Daftar Isi PRD
-                        </h4>
-                        <ul className='space-y-1.5 text-xs'>
-                          {tocHeadings.map((h, index) => (
-                            <li
-                              key={`${h.id}-${index}`}
-                              className={h.level === 3 ? 'pl-3.5' : ''}
+                      <>
+                        <div
+                          onClick={() => setShowOutline(false)}
+                          className='no-print fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] lg:hidden'
+                        />
+                        <nav
+                          aria-label='Daftar Isi Dokumen PRD'
+                          className='no-print fixed inset-y-0 right-0 z-50 h-[100dvh] w-[min(18rem,82vw)] bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 p-4 overflow-y-auto shadow-2xl lg:sticky lg:inset-auto lg:top-24 lg:z-10 lg:h-auto lg:max-h-[calc(100vh-7.5rem)] lg:w-60 xl:w-64 lg:shrink-0 lg:rounded-2xl lg:border lg:shadow-none'
+                        >
+                          <div className='flex items-center justify-between gap-2 mb-3'>
+                            <h4 className='text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+                              Daftar Isi PRD
+                            </h4>
+                            <button
+                              type='button'
+                              onClick={() => setShowOutline(false)}
+                              aria-label='Tutup Daftar Isi PRD'
+                              className='cursor-pointer lg:hidden min-w-8 min-h-8 p-1.5 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors'
                             >
-                              <a
-                                href={`#${h.id}`}
-                                className='block py-1 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 line-clamp-2 transition-colors'
+                              <X className='w-4 h-4' aria-hidden='true' />
+                            </button>
+                          </div>
+                          <ul className='space-y-1.5 text-xs'>
+                            {tocHeadings.map((h, index) => (
+                              <li
+                                key={`${h.id}-${index}`}
+                                className={h.level === 3 ? 'pl-3.5' : ''}
                               >
-                                {h.text}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      </nav>
+                                <a
+                                  href={`#${h.id}`}
+                                  onClick={() => {
+                                    if (window.innerWidth < 1024) {
+                                      setShowOutline(false);
+                                    }
+                                  }}
+                                  className='block py-1.5 lg:py-1 text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 line-clamp-2 transition-colors'
+                                >
+                                  {h.text}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </nav>
+                      </>
                     )}
                 </div>
               </>

@@ -33,6 +33,19 @@ export type EnvSource = Record<string, string | undefined>;
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // 4 MB
 const MAX_DOCS_PER_BATCH = 200;
+export const WORKSPACE_META_DOC_ID = '__workspace_meta__';
+
+interface WorkspaceLockMeta {
+  kind: 'workspace_meta_v1';
+  hasPin: boolean;
+  pinHash: string;
+  updatedAt: string;
+}
+
+export type WorkspacePinErrorCode =
+  | 'WORKSPACE_PIN_REQUIRED'
+  | 'WORKSPACE_PIN_INVALID'
+  | 'WORKSPACE_PIN_NOT_USED';
 
 interface ResolvedBackendConfig {
   provider: ServerCloudProvider;
@@ -200,10 +213,62 @@ export function deriveServerWorkspaceKey(params: {
     .digest('hex');
 }
 
+export function deriveServerWorkspaceMetaKey(params: {
+  workspaceId: string;
+  pepper?: string;
+}): string {
+  const normalizedWs = (params.workspaceId || 'default').trim().toLowerCase() || 'default';
+  const effectivePepper = (params.pepper || 'prd-studio-cloud-v1').trim();
+  return createHash('sha256')
+    .update(`${effectivePepper}::ws-meta::${normalizedWs}`)
+    .digest('hex');
+}
+
+export function deriveServerWorkspacePinHash(params: {
+  workspaceId: string;
+  passcode: string;
+  pepper?: string;
+}): string {
+  const normalizedWs = (params.workspaceId || 'default').trim().toLowerCase() || 'default';
+  const normalizedPin = (params.passcode || '').trim();
+  if (!normalizedPin) return '';
+  const effectivePepper = (params.pepper || 'prd-studio-cloud-v1').trim();
+  return createHash('sha256')
+    .update(`${effectivePepper}::ws-pin::${normalizedWs}::${normalizedPin}`)
+    .digest('hex');
+}
+
+function parseWorkspaceLockMeta(raw: unknown): WorkspaceLockMeta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.kind !== 'workspace_meta_v1' || typeof obj.hasPin !== 'boolean') {
+    return null;
+  }
+  const pinHash = typeof obj.pinHash === 'string' ? obj.pinHash.trim() : '';
+  if (obj.hasPin && !pinHash) return null;
+  return {
+    kind: 'workspace_meta_v1',
+    hasPin: obj.hasPin,
+    pinHash,
+    updatedAt:
+      typeof obj.updatedAt === 'string' && obj.updatedAt
+        ? obj.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
 function verifyOptionalServerAccessCode(expected: string, provided: string): boolean {
   if (!expected) return true;
   const a = Buffer.from(expected, 'utf-8');
   const b = Buffer.from(provided, 'utf-8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function verifyPinHashConstantTime(expectedHash: string, providedHash: string): boolean {
+  if (!expectedHash || !providedHash) return false;
+  const a = Buffer.from(expectedHash, 'utf-8');
+  const b = Buffer.from(providedHash, 'utf-8');
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
@@ -244,7 +309,7 @@ function sanitizeCloudDocument(raw: unknown): CloudPrdDocument | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const id = typeof obj.id === 'string' ? obj.id.trim() : '';
-  if (!id || id.length > 160) return null;
+  if (!id || id.length > 160 || id === WORKSPACE_META_DOC_ID) return null;
 
   const nowIso = new Date().toISOString();
   const statusRaw = obj.status;
@@ -393,6 +458,49 @@ async function supabaseDeleteDocument(
   }
 }
 
+async function supabaseGetWorkspaceMeta(
+  cfg: NonNullable<ResolvedBackendConfig['supabase']>,
+  metaKey: string,
+): Promise<WorkspaceLockMeta | null> {
+  const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(cfg.table)}?select=payload&workspace_key=eq.${encodeURIComponent(metaKey)}&doc_id=eq.${encodeURIComponent(WORKSPACE_META_DOC_ID)}&limit=1`;
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    headers: buildSupabaseHeaders(cfg.key, metaKey),
+  });
+  if (!res.ok) {
+    throw new Error(await parseSupabaseError(res, cfg.table));
+  }
+  const rows = (await res.json()) as Array<{ payload?: unknown }>;
+  return parseWorkspaceLockMeta(rows[0]?.payload);
+}
+
+async function supabaseSetWorkspaceMeta(
+  cfg: NonNullable<ResolvedBackendConfig['supabase']>,
+  metaKey: string,
+  meta: WorkspaceLockMeta,
+): Promise<void> {
+  const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(cfg.table)}?on_conflict=workspace_key,doc_id`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: buildSupabaseHeaders(cfg.key, metaKey, {
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    }),
+    body: JSON.stringify([
+      {
+        workspace_key: metaKey,
+        doc_id: WORKSPACE_META_DOC_ID,
+        title: '__workspace_meta__',
+        status: 'meta',
+        updated_at: meta.updatedAt,
+        payload: meta,
+      },
+    ]),
+  });
+  if (!res.ok) {
+    throw new Error(await parseSupabaseError(res, cfg.table));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Backend Driver 2: Upstash Redis / Vercel KV REST Pipeline
 // ---------------------------------------------------------------------------
@@ -479,6 +587,47 @@ async function upstashDeleteDocument(
 ): Promise<void> {
   const redisKey = buildUpstashRedisKey(workspaceKey);
   await runUpstashPipeline(cfg, [['HDEL', redisKey, docId]]);
+}
+
+async function upstashGetWorkspaceMeta(
+  cfg: NonNullable<ResolvedBackendConfig['upstash']>,
+  metaKey: string,
+): Promise<WorkspaceLockMeta | null> {
+  const redisKey = buildUpstashRedisKey(metaKey);
+  const results = await runUpstashPipeline(cfg, [['HGETALL', redisKey]]);
+  const rawResult = results[0]?.result;
+  if (Array.isArray(rawResult)) {
+    for (let i = 0; i < rawResult.length - 1; i += 2) {
+      if (rawResult[i] === WORKSPACE_META_DOC_ID && typeof rawResult[i + 1] === 'string') {
+        try {
+          return parseWorkspaceLockMeta(JSON.parse(rawResult[i + 1] as string));
+        } catch {
+          return null;
+        }
+      }
+    }
+  } else if (rawResult && typeof rawResult === 'object') {
+    const rawVal = (rawResult as Record<string, unknown>)[WORKSPACE_META_DOC_ID];
+    if (typeof rawVal === 'string') {
+      try {
+        return parseWorkspaceLockMeta(JSON.parse(rawVal));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+async function upstashSetWorkspaceMeta(
+  cfg: NonNullable<ResolvedBackendConfig['upstash']>,
+  metaKey: string,
+  meta: WorkspaceLockMeta,
+): Promise<void> {
+  const redisKey = buildUpstashRedisKey(metaKey);
+  await runUpstashPipeline(cfg, [
+    ['HSET', redisKey, WORKSPACE_META_DOC_ID, JSON.stringify(meta)],
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -580,6 +729,89 @@ async function neonDeleteDocument(
   );
 }
 
+async function neonGetWorkspaceMeta(
+  cfg: NonNullable<ResolvedBackendConfig['neon']>,
+  metaKey: string,
+): Promise<WorkspaceLockMeta | null> {
+  await ensureNeonTable(cfg);
+  const { rows } = await executeNeonSql(
+    cfg,
+    'SELECT payload FROM prd_studio_documents WHERE workspace_key = $1 AND doc_id = $2 LIMIT 1',
+    [metaKey, WORKSPACE_META_DOC_ID],
+  );
+  const rawPayload = rows[0]?.payload;
+  if (!rawPayload) return null;
+  try {
+    const parsed = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
+    return parseWorkspaceLockMeta(parsed);
+  } catch {
+    return null;
+  }
+}
+
+async function neonSetWorkspaceMeta(
+  cfg: NonNullable<ResolvedBackendConfig['neon']>,
+  metaKey: string,
+  meta: WorkspaceLockMeta,
+): Promise<void> {
+  await ensureNeonTable(cfg);
+  await executeNeonSql(
+    cfg,
+    `INSERT INTO prd_studio_documents (workspace_key, doc_id, title, status, updated_at, payload)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     ON CONFLICT (workspace_key, doc_id) DO UPDATE SET
+       updated_at = EXCLUDED.updated_at,
+       payload = EXCLUDED.payload`,
+    [metaKey, WORKSPACE_META_DOC_ID, '__workspace_meta__', 'meta', meta.updatedAt, JSON.stringify(meta)],
+  );
+}
+
+async function backendListDocuments(
+  backend: ResolvedBackendConfig,
+  workspaceKey: string,
+): Promise<CloudPrdDocument[]> {
+  if (backend.provider === 'supabase' && backend.supabase) {
+    return supabaseListDocuments(backend.supabase, workspaceKey);
+  }
+  if (backend.provider === 'upstash-kv' && backend.upstash) {
+    return upstashListDocuments(backend.upstash, workspaceKey);
+  }
+  if (backend.provider === 'neon-postgres' && backend.neon) {
+    return neonListDocuments(backend.neon, workspaceKey);
+  }
+  return [];
+}
+
+async function backendGetWorkspaceMeta(
+  backend: ResolvedBackendConfig,
+  metaKey: string,
+): Promise<WorkspaceLockMeta | null> {
+  if (backend.provider === 'supabase' && backend.supabase) {
+    return supabaseGetWorkspaceMeta(backend.supabase, metaKey);
+  }
+  if (backend.provider === 'upstash-kv' && backend.upstash) {
+    return upstashGetWorkspaceMeta(backend.upstash, metaKey);
+  }
+  if (backend.provider === 'neon-postgres' && backend.neon) {
+    return neonGetWorkspaceMeta(backend.neon, metaKey);
+  }
+  return null;
+}
+
+async function backendSetWorkspaceMeta(
+  backend: ResolvedBackendConfig,
+  metaKey: string,
+  meta: WorkspaceLockMeta,
+): Promise<void> {
+  if (backend.provider === 'supabase' && backend.supabase) {
+    await supabaseSetWorkspaceMeta(backend.supabase, metaKey, meta);
+  } else if (backend.provider === 'upstash-kv' && backend.upstash) {
+    await upstashSetWorkspaceMeta(backend.upstash, metaKey, meta);
+  } else if (backend.provider === 'neon-postgres' && backend.neon) {
+    await neonSetWorkspaceMeta(backend.neon, metaKey, meta);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Unified HTTP Request Handler (Vercel Serverless & Vite Dev Middleware)
 // ---------------------------------------------------------------------------
@@ -637,33 +869,106 @@ export async function handleCloudDbRequest(
   const workspaceId = getHeaderValue(req, 'x-workspace-id') || 'default';
   const passcode = getHeaderValue(req, 'x-workspace-passcode');
 
-  if (
-    effectiveBackend.source === 'server-env' &&
-    requiredAccessCode &&
-    !verifyOptionalServerAccessCode(requiredAccessCode, passcode)
-  ) {
-    sendJson(res, 401, {
-      error:
-        'Kode Akses Workspace (PIN) tidak sesuai dengan CLOUD_WORKSPACE_ACCESS_CODE pada server Vercel.',
-    });
-    return;
+  if (effectiveBackend.source === 'server-env' && requiredAccessCode) {
+    if (!passcode) {
+      sendJson(res, 401, {
+        code: 'WORKSPACE_PIN_REQUIRED' as WorkspacePinErrorCode,
+        error:
+          'Server mewajibkan PIN / Kode Rahasia untuk mengakses Workspace Cloud Database. Masukkan PIN terlebih dahulu.',
+      });
+      return;
+    }
+    if (!verifyOptionalServerAccessCode(requiredAccessCode, passcode)) {
+      sendJson(res, 401, {
+        code: 'WORKSPACE_PIN_INVALID' as WorkspacePinErrorCode,
+        error:
+          'Kode Akses Workspace (PIN) tidak sesuai dengan CLOUD_WORKSPACE_ACCESS_CODE pada server Vercel.',
+      });
+      return;
+    }
   }
 
+  const effectivePepper =
+    effectiveBackend.source === 'server-env' ? env.CLOUD_SYNC_SECRET : undefined;
   const workspaceKey = deriveServerWorkspaceKey({
     workspaceId,
     passcode,
-    pepper: effectiveBackend.source === 'server-env' ? env.CLOUD_SYNC_SECRET : undefined,
+    pepper: effectivePepper,
+  });
+  const metaKey = deriveServerWorkspaceMetaKey({
+    workspaceId,
+    pepper: effectivePepper,
+  });
+  const providedHasPin = Boolean(passcode);
+  const providedPinHash = deriveServerWorkspacePinHash({
+    workspaceId,
+    passcode,
+    pepper: effectivePepper,
   });
 
   try {
+    // Per-workspace PIN lock validation (handles both PIN-protected and non-PIN workspaces)
+    let workspaceMeta = await backendGetWorkspaceMeta(effectiveBackend, metaKey);
+
+    if (workspaceMeta) {
+      if (workspaceMeta.hasPin && !providedHasPin) {
+        sendJson(res, 401, {
+          code: 'WORKSPACE_PIN_REQUIRED' as WorkspacePinErrorCode,
+          error: `Workspace "${workspaceId}" dilindungi PIN. Masukkan PIN / Kode Rahasia yang benar untuk mengaksesnya.`,
+        });
+        return;
+      }
+      if (
+        workspaceMeta.hasPin &&
+        !verifyPinHashConstantTime(workspaceMeta.pinHash, providedPinHash)
+      ) {
+        sendJson(res, 401, {
+          code: 'WORKSPACE_PIN_INVALID' as WorkspacePinErrorCode,
+          error: `PIN / Kode Rahasia untuk Workspace "${workspaceId}" salah. Periksa kembali PIN Anda.`,
+        });
+        return;
+      }
+      if (!workspaceMeta.hasPin && providedHasPin) {
+        sendJson(res, 401, {
+          code: 'WORKSPACE_PIN_NOT_USED' as WorkspacePinErrorCode,
+          error: `Workspace "${workspaceId}" tidak menggunakan PIN. Kosongkan kolom PIN / Kode Rahasia untuk mengaksesnya.`,
+        });
+        return;
+      }
+    } else if (providedHasPin) {
+      // Legacy workspace check: if this workspace already has documents stored without a PIN,
+      // block accessing it with a PIN and backfill its non-PIN metadata record.
+      const noPinKey = deriveServerWorkspaceKey({
+        workspaceId,
+        passcode: '',
+        pepper: effectivePepper,
+      });
+      const legacyNoPinDocs = await backendListDocuments(effectiveBackend, noPinKey);
+      if (legacyNoPinDocs.length > 0) {
+        await backendSetWorkspaceMeta(effectiveBackend, metaKey, {
+          kind: 'workspace_meta_v1',
+          hasPin: false,
+          pinHash: '',
+          updatedAt: new Date().toISOString(),
+        });
+        sendJson(res, 401, {
+          code: 'WORKSPACE_PIN_NOT_USED' as WorkspacePinErrorCode,
+          error: `Workspace "${workspaceId}" tidak menggunakan PIN. Kosongkan kolom PIN / Kode Rahasia untuk mengaksesnya.`,
+        });
+        return;
+      }
+    }
+
     if (req.method === 'GET') {
-      let documents: CloudPrdDocument[] = [];
-      if (effectiveBackend.provider === 'supabase' && effectiveBackend.supabase) {
-        documents = await supabaseListDocuments(effectiveBackend.supabase, workspaceKey);
-      } else if (effectiveBackend.provider === 'upstash-kv' && effectiveBackend.upstash) {
-        documents = await upstashListDocuments(effectiveBackend.upstash, workspaceKey);
-      } else if (effectiveBackend.provider === 'neon-postgres' && effectiveBackend.neon) {
-        documents = await neonListDocuments(effectiveBackend.neon, workspaceKey);
+      const documents = await backendListDocuments(effectiveBackend, workspaceKey);
+      if (!workspaceMeta && documents.length > 0) {
+        workspaceMeta = {
+          kind: 'workspace_meta_v1',
+          hasPin: providedHasPin,
+          pinHash: providedPinHash,
+          updatedAt: new Date().toISOString(),
+        };
+        await backendSetWorkspaceMeta(effectiveBackend, metaKey, workspaceMeta);
       }
 
       sendJson(res, 200, {
@@ -703,6 +1008,15 @@ export async function handleCloudDbRequest(
           await upstashUpsertDocuments(effectiveBackend.upstash, workspaceKey, validDocs);
         } else if (effectiveBackend.provider === 'neon-postgres' && effectiveBackend.neon) {
           await neonUpsertDocuments(effectiveBackend.neon, workspaceKey, validDocs);
+        }
+
+        if (!workspaceMeta) {
+          await backendSetWorkspaceMeta(effectiveBackend, metaKey, {
+            kind: 'workspace_meta_v1',
+            hasPin: providedHasPin,
+            pinHash: providedPinHash,
+            updatedAt: new Date().toISOString(),
+          });
         }
       }
 

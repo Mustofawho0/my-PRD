@@ -29,11 +29,44 @@ export class AppAccessRejectedError extends Error {
   }
 }
 
+export type WorkspacePinErrorCode =
+  | 'WORKSPACE_PIN_REQUIRED'
+  | 'WORKSPACE_PIN_INVALID'
+  | 'WORKSPACE_PIN_NOT_USED';
+
+export class WorkspacePinValidationError extends Error {
+  readonly code: WorkspacePinErrorCode;
+
+  constructor(code: WorkspacePinErrorCode, message: string) {
+    super(message);
+    this.name = 'WorkspacePinValidationError';
+    this.code = code;
+  }
+}
+
+export const WORKSPACE_META_DOC_ID = '__workspace_meta__';
+
+interface WorkspaceLockMeta {
+  kind: 'workspace_meta_v1';
+  hasPin: boolean;
+  pinHash: string;
+  updatedAt: string;
+}
+
+function isWorkspacePinErrorCode(val: unknown): val is WorkspacePinErrorCode {
+  return (
+    val === 'WORKSPACE_PIN_REQUIRED' ||
+    val === 'WORKSPACE_PIN_INVALID' ||
+    val === 'WORKSPACE_PIN_NOT_USED'
+  );
+}
+
 async function parseCloudErrorResponse(
   res: Response,
   fallbackMessage: string,
 ): Promise<Error> {
   const errPayload = (await res.json().catch(() => ({}))) as {
+    code?: unknown;
     error?: string | { code?: string; message?: string };
   };
   const extractedMessage =
@@ -47,6 +80,18 @@ async function parseCloudErrorResponse(
     return new AppAccessRejectedError(
       extractedMessage ||
         'Kode akses aplikasi belum dimasukkan atau tidak sesuai.',
+    );
+  }
+  const errorCode = isWorkspacePinErrorCode(errPayload.code)
+    ? errPayload.code
+    : typeof errPayload.error === 'object' &&
+        isWorkspacePinErrorCode(errPayload.error?.code)
+      ? errPayload.error.code
+      : null;
+  if (res.status === 401 && errorCode) {
+    return new WorkspacePinValidationError(
+      errorCode,
+      extractedMessage || 'PIN / Kode Rahasia Workspace tidak valid.',
     );
   }
   return new Error(extractedMessage || fallbackMessage);
@@ -149,6 +194,14 @@ export function isCloudSyncConfigured(
   return Boolean(envDefaults.url && envDefaults.anonKey);
 }
 
+async function sha256HexBrowser(raw: string): Promise<string> {
+  const encoded = new TextEncoder().encode(raw);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export async function computeBrowserWorkspaceKey(params: {
   workspaceId: string;
   passcode: string;
@@ -156,12 +209,192 @@ export async function computeBrowserWorkspaceKey(params: {
   const normalizedWs =
     (params.workspaceId || 'default').trim().toLowerCase() || 'default';
   const normalizedPin = (params.passcode || '').trim();
-  const raw = `prd-studio-cloud-v1::${normalizedWs}::${normalizedPin}`;
-  const encoded = new TextEncoder().encode(raw);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  return sha256HexBrowser(`prd-studio-cloud-v1::${normalizedWs}::${normalizedPin}`);
+}
+
+export async function computeBrowserWorkspaceMetaKey(
+  workspaceId: string,
+): Promise<string> {
+  const normalizedWs =
+    (workspaceId || 'default').trim().toLowerCase() || 'default';
+  return sha256HexBrowser(`prd-studio-cloud-v1::ws-meta::${normalizedWs}`);
+}
+
+export async function computeBrowserWorkspacePinHash(params: {
+  workspaceId: string;
+  passcode: string;
+}): Promise<string> {
+  const normalizedWs =
+    (params.workspaceId || 'default').trim().toLowerCase() || 'default';
+  const normalizedPin = (params.passcode || '').trim();
+  if (!normalizedPin) return '';
+  return sha256HexBrowser(
+    `prd-studio-cloud-v1::ws-pin::${normalizedWs}::${normalizedPin}`,
+  );
+}
+
+function parseBrowserWorkspaceMeta(raw: unknown): WorkspaceLockMeta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.kind !== 'workspace_meta_v1' || typeof obj.hasPin !== 'boolean') {
+    return null;
+  }
+  const pinHash = typeof obj.pinHash === 'string' ? obj.pinHash.trim() : '';
+  if (obj.hasPin && !pinHash) return null;
+  return {
+    kind: 'workspace_meta_v1',
+    hasPin: obj.hasPin,
+    pinHash,
+    updatedAt:
+      typeof obj.updatedAt === 'string' && obj.updatedAt
+        ? obj.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Validates per-workspace PIN lock when talking directly to Supabase from the browser
+ * (custom Supabase mode or VITE_SUPABASE_* without /api/cloud-db).
+ * Throws WorkspacePinValidationError on mismatch (missing PIN, wrong PIN, or PIN given when workspace has no PIN).
+ */
+export async function verifyDirectWorkspacePinLock(
+  settings: CloudSyncSettings,
+  options?: { preferServerProxy?: boolean },
+): Promise<{ hasExistingMeta: boolean }> {
+  if (options?.preferServerProxy) return { hasExistingMeta: false };
+  const directCfg = resolveDirectSupabaseConfig(settings);
+  if (!directCfg) return { hasExistingMeta: false };
+
+  const workspaceId = (settings.workspaceId || 'default').trim() || 'default';
+  const passcode = (settings.passcode || '').trim();
+  const providedHasPin = Boolean(passcode);
+  const metaKey = await computeBrowserWorkspaceMetaKey(workspaceId);
+  const providedPinHash = await computeBrowserWorkspacePinHash({
+    workspaceId,
+    passcode,
+  });
+
+  const metaClient = createWorkspaceSupabaseClient({
+    workspaceKey: metaKey,
+    url: directCfg.url,
+    apiKey: directCfg.anonKey,
+  });
+  if (!metaClient) return { hasExistingMeta: false };
+
+  const { data: metaRows, error: metaErr } = await metaClient
+    .from('prd_studio_documents')
+    .select('payload')
+    .eq('workspace_key', metaKey)
+    .eq('doc_id', WORKSPACE_META_DOC_ID)
+    .limit(1);
+
+  if (metaErr) {
+    throw new Error(formatSupabaseSdkError(metaErr));
+  }
+
+  const existingMeta = parseBrowserWorkspaceMeta(
+    (metaRows as Array<{ payload?: unknown }> | null)?.[0]?.payload,
+  );
+
+  if (existingMeta) {
+    if (existingMeta.hasPin && !providedHasPin) {
+      throw new WorkspacePinValidationError(
+        'WORKSPACE_PIN_REQUIRED',
+        `Workspace "${workspaceId}" dilindungi PIN. Masukkan PIN / Kode Rahasia yang benar untuk mengaksesnya.`,
+      );
+    }
+    if (existingMeta.hasPin && existingMeta.pinHash !== providedPinHash) {
+      throw new WorkspacePinValidationError(
+        'WORKSPACE_PIN_INVALID',
+        `PIN / Kode Rahasia untuk Workspace "${workspaceId}" salah. Periksa kembali PIN Anda.`,
+      );
+    }
+    if (!existingMeta.hasPin && providedHasPin) {
+      throw new WorkspacePinValidationError(
+        'WORKSPACE_PIN_NOT_USED',
+        `Workspace "${workspaceId}" tidak menggunakan PIN. Kosongkan kolom PIN / Kode Rahasia untuk mengaksesnya.`,
+      );
+    }
+    return { hasExistingMeta: true };
+  }
+
+  // Legacy workspace check (created without PIN before metadata existed)
+  if (providedHasPin) {
+    const noPinKey = await computeBrowserWorkspaceKey({
+      workspaceId,
+      passcode: '',
+    });
+    const noPinClient = createWorkspaceSupabaseClient({
+      workspaceKey: noPinKey,
+      url: directCfg.url,
+      apiKey: directCfg.anonKey,
+    });
+    if (noPinClient) {
+      const { data: legacyRows, error: legacyErr } = await noPinClient
+        .from('prd_studio_documents')
+        .select('doc_id')
+        .eq('workspace_key', noPinKey)
+        .limit(1);
+      if (!legacyErr && Array.isArray(legacyRows) && legacyRows.length > 0) {
+        await registerDirectWorkspacePinLock(
+          { ...settings, passcode: '' },
+          { preferServerProxy: false },
+        );
+        throw new WorkspacePinValidationError(
+          'WORKSPACE_PIN_NOT_USED',
+          `Workspace "${workspaceId}" tidak menggunakan PIN. Kosongkan kolom PIN / Kode Rahasia untuk mengaksesnya.`,
+        );
+      }
+    }
+  }
+
+  return { hasExistingMeta: false };
+}
+
+export async function registerDirectWorkspacePinLock(
+  settings: CloudSyncSettings,
+  options?: { preferServerProxy?: boolean },
+): Promise<void> {
+  if (options?.preferServerProxy) return;
+  const directCfg = resolveDirectSupabaseConfig(settings);
+  if (!directCfg) return;
+
+  const workspaceId = (settings.workspaceId || 'default').trim() || 'default';
+  const passcode = (settings.passcode || '').trim();
+  const metaKey = await computeBrowserWorkspaceMetaKey(workspaceId);
+  const pinHash = await computeBrowserWorkspacePinHash({
+    workspaceId,
+    passcode,
+  });
+
+  const metaClient = createWorkspaceSupabaseClient({
+    workspaceKey: metaKey,
+    url: directCfg.url,
+    apiKey: directCfg.anonKey,
+  });
+  if (!metaClient) return;
+
+  const nowIso = new Date().toISOString();
+  const meta: WorkspaceLockMeta = {
+    kind: 'workspace_meta_v1',
+    hasPin: Boolean(passcode),
+    pinHash,
+    updatedAt: nowIso,
+  };
+
+  await metaClient.from('prd_studio_documents').upsert(
+    [
+      {
+        workspace_key: metaKey,
+        doc_id: WORKSPACE_META_DOC_ID,
+        title: '__workspace_meta__',
+        status: 'meta',
+        updated_at: nowIso,
+        payload: meta,
+      },
+    ],
+    { onConflict: 'workspace_key,doc_id' },
+  );
 }
 
 export function buildWorkspaceSignature(settings: CloudSyncSettings): string {
@@ -315,7 +548,14 @@ export async function fetchCloudDocuments(
       const rows = (data ?? []) as Array<{ payload?: PrdDocument }>;
       const docs = rows
         .map((r) => r.payload)
-        .filter((d): d is PrdDocument => Boolean(d && typeof d.id === 'string'))
+        .filter(
+          (d): d is PrdDocument =>
+            Boolean(
+              d &&
+                typeof d.id === 'string' &&
+                d.id !== WORKSPACE_META_DOC_ID,
+            ),
+        )
         .map(normalizeIncomingRemoteDoc);
 
       return {
