@@ -163,7 +163,8 @@ export function AppAccessModal({
                 &middot; Cloud DB:{' '}
                 <strong>{cloudConfigured ? 'terhubung' : 'belum diatur'}</strong>.
                 Kode akses diingat oleh browser ini agar Anda tidak perlu
-                memasukkan API Key manual.
+                memasukkan API Key manual. Mengunci perangkat akan mereset
+                riwayat dokumen, DB, dan API Key lokal ke default.
               </p>
             </div>
           ) : (

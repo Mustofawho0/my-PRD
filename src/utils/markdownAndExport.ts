@@ -140,6 +140,7 @@ export function exportPrdAsStandaloneHtml(doc: PrdDocument): void {
     h1 { font-size: 1.9rem; border-bottom: 2px solid #0d9488; padding-bottom: 0.6rem; margin-top: 0; }
     h2 { font-size: 1.4rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.35rem; margin-top: 2rem; }
     h3 { font-size: 1.15rem; margin-top: 1.4rem; }
+    p, li, blockquote { text-align: justify; text-justify: inter-word; }
     table { width: 100%; border-collapse: collapse; margin: 1.2rem 0; font-size: 0.92rem; }
     th, td { border: 1px solid #cbd5e1; padding: 0.6rem 0.8rem; text-align: left; }
     th { background: #f0fdfa; }

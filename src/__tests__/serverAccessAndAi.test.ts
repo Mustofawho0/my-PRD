@@ -20,11 +20,40 @@ import {
   isProviderConfigured,
 } from '../services/aiClient';
 import {
+  APP_ACCESS_STORAGE_KEY,
+  getAppAccessCode,
+  isMissingOrInvalidAppAccessCode,
+  saveAppAccessCode,
+  shouldResetWorkspaceForAccessState,
+} from '../services/appAccess';
+import {
+  AppAccessRejectedError,
+  buildWorkspaceSignature,
+  fetchCloudDocuments,
   isCloudSyncConfigured,
+  reconcileCloudDocuments,
   shouldUseServerProxy,
 } from '../services/cloudSyncService';
 import { DEFAULT_AI_SETTINGS } from '../config/aiProviders';
-import { DEFAULT_CLOUD_SYNC_SETTINGS } from '../services/storageService';
+import {
+  DEFAULT_CLOUD_SYNC_SETTINGS,
+  isUnmodifiedStarterDocument,
+  loadActiveDocId,
+  loadAiSettings,
+  loadCachedModels,
+  loadCloudSyncLedger,
+  loadCloudSyncSettings,
+  loadDocuments,
+  loadThemePreference,
+  resetDeviceStorageToDefaults,
+  saveActiveDocId,
+  saveAiSettings,
+  saveCachedModels,
+  saveCloudSyncLedger,
+  saveCloudSyncSettings,
+  saveDocuments,
+  saveThemePreference,
+} from '../services/storageService';
 
 function createMockNodeReqRes(options: {
   method: string;
@@ -397,5 +426,277 @@ describe('Client multi-provider server keys & cloud routing helpers', () => {
         },
       ),
     ).toBe(false);
+  });
+});
+
+function createMemoryLocalStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? (store.get(key) ?? null) : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+describe('Device reset when APP_ACCESS_CODE is null, false, or revoked', () => {
+  it('treats null, false, empty, and stringified null/false access codes as missing/invalid', () => {
+    expect(isMissingOrInvalidAppAccessCode(null)).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode(undefined)).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode(false)).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('')).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('   ')).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('null')).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('NULL')).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('false')).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('False')).toBe(true);
+    expect(isMissingOrInvalidAppAccessCode('kode-rahasia-2026')).toBe(false);
+
+    expect(
+      shouldResetWorkspaceForAccessState({
+        accessRequired: true,
+        accessGranted: false,
+        storedCode: null,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetWorkspaceForAccessState({
+        accessRequired: true,
+        accessGranted: false,
+        storedCode: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetWorkspaceForAccessState({
+        accessRequired: true,
+        accessGranted: true,
+        storedCode: 'null',
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetWorkspaceForAccessState({
+        accessRequired: true,
+        accessGranted: true,
+        storedCode: 'false',
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetWorkspaceForAccessState({
+        accessRequired: true,
+        accessGranted: true,
+        storedCode: 'kode-valid',
+      }),
+    ).toBe(false);
+    expect(
+      shouldResetWorkspaceForAccessState({
+        accessRequired: false,
+        accessGranted: true,
+        storedCode: null,
+      }),
+    ).toBe(false);
+  });
+
+  it('clears APP_ACCESS_CODE storage when saved as null, false, or empty', () => {
+    const storage = createMemoryLocalStorage();
+    vi.stubGlobal('localStorage', storage);
+
+    saveAppAccessCode('kode-tim-123');
+    expect(getAppAccessCode()).toBe('kode-tim-123');
+
+    saveAppAccessCode(null);
+    expect(storage.getItem(APP_ACCESS_STORAGE_KEY)).toBeNull();
+    expect(getAppAccessCode()).toBe('');
+
+    storage.setItem(APP_ACCESS_STORAGE_KEY, 'false');
+    expect(getAppAccessCode()).toBe('');
+
+    saveAppAccessCode(false);
+    expect(storage.getItem(APP_ACCESS_STORAGE_KEY)).toBeNull();
+  });
+
+  it('resets Documents, Cloud DB settings/ledger, and API Keys/AI cache back to brand-new device defaults while preserving theme', () => {
+    const storage = createMemoryLocalStorage();
+    vi.stubGlobal('localStorage', storage);
+
+    // Simulate a previously synced & configured session
+    saveThemePreference('dark');
+    saveDocuments([
+      {
+        id: 'prd-synced-cloud-1',
+        title: 'PRD Rahasia Perusahaan',
+        summary: 'Dokumen hasil sinkron DB',
+        status: 'approved',
+        content: '# PRD Rahasia Perusahaan\n\n## 1. Ringkasan\nKonten rahasia.',
+        createdAt: '2026-12-10T08:00:00.000Z',
+        updatedAt: '2026-12-11T08:00:00.000Z',
+        providerUsed: 'Gemini',
+        modelUsed: 'gemini-2.5-flash',
+        history: [
+          {
+            id: 'snap-1',
+            timestamp: '2026-12-10T09:00:00.000Z',
+            label: 'Revisi 1',
+            content: '# Versi Lama',
+          },
+        ],
+      },
+    ]);
+    saveActiveDocId('prd-synced-cloud-1');
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      autoRoute: false,
+      activeProvider: 'groq',
+      apiKeys: {
+        ...DEFAULT_AI_SETTINGS.apiKeys,
+        gemini: 'AIza-user-secret',
+        groq: 'gsk_user_secret',
+      },
+      selectedModels: {
+        ...DEFAULT_AI_SETTINGS.selectedModels,
+        groq: 'llama-3.3-70b-versatile',
+      },
+      customBaseUrl: 'https://api.example.com/v1',
+      autoVerified: {
+        providerId: 'groq',
+        modelId: 'llama-3.3-70b-versatile',
+      },
+    });
+    saveCachedModels({
+      groq: [
+        {
+          id: 'llama-3.3-70b-versatile',
+          label: 'Llama 3.3 70B',
+          family: 'llama',
+        },
+      ],
+    });
+    const customCloudSettings = {
+      ...DEFAULT_CLOUD_SYNC_SETTINGS,
+      mode: 'custom-supabase' as const,
+      workspaceId: 'tim-rahasia',
+      passcode: 'pin-9999',
+      customSupabaseUrl: 'https://secret-proj.supabase.co',
+      customSupabaseAnonKey: 'sb_publishable_secret',
+    };
+    saveCloudSyncSettings(customCloudSettings);
+    const wsSig = buildWorkspaceSignature(customCloudSettings);
+    saveCloudSyncLedger({
+      boundWorkspaceSignature: wsSig,
+      syncedMapByWorkspace: {
+        [wsSig]: { 'prd-synced-cloud-1': '2026-12-11T08:00:00.000Z' },
+      },
+      pendingDeletesByWorkspace: {
+        [wsSig]: ['prd-old-deleted'],
+      },
+    });
+
+    // Reset device storage to defaults (as triggered on APP_ACCESS_CODE logout / invalidation)
+    const defaults = resetDeviceStorageToDefaults();
+
+    // 1. Documents reset to unmodified starter document
+    expect(defaults.documents).toHaveLength(1);
+    expect(defaults.activeDocId).toBe('starter-prd-demo');
+    expect(isUnmodifiedStarterDocument(defaults.documents[0]!)).toBe(true);
+    expect(defaults.documents[0]?.history).toEqual([]);
+    expect(loadDocuments().map((d) => d.id)).toEqual(['starter-prd-demo']);
+    expect(loadActiveDocId('starter-prd-demo')).toBe('starter-prd-demo');
+
+    // 2. API Keys & AI settings & cached models reset to clean defaults
+    expect(defaults.aiSettings.apiKeys).toEqual(DEFAULT_AI_SETTINGS.apiKeys);
+    expect(defaults.aiSettings.selectedModels).toEqual(
+      DEFAULT_AI_SETTINGS.selectedModels,
+    );
+    expect(defaults.aiSettings.autoRoute).toBe(true);
+    expect(defaults.aiSettings.autoVerified).toBeNull();
+    expect(defaults.cachedModels).toEqual({});
+    expect(loadAiSettings().apiKeys).toEqual(DEFAULT_AI_SETTINGS.apiKeys);
+    expect(loadCachedModels()).toEqual({});
+
+    // 3. Cloud DB settings & sync ledger reset to clean defaults
+    expect(defaults.cloudSettings).toEqual(DEFAULT_CLOUD_SYNC_SETTINGS);
+    expect(defaults.cloudLedger).toEqual({
+      boundWorkspaceSignature: null,
+      syncedMapByWorkspace: {},
+      pendingDeletesByWorkspace: {},
+    });
+    expect(loadCloudSyncSettings()).toEqual(DEFAULT_CLOUD_SYNC_SETTINGS);
+    expect(loadCloudSyncLedger()).toEqual({
+      boundWorkspaceSignature: null,
+      syncedMapByWorkspace: {},
+      pendingDeletesByWorkspace: {},
+    });
+
+    // 4. Theme preference stays preserved
+    expect(loadThemePreference()).toBe('dark');
+
+    // 5. Re-entering APP_ACCESS_CODE later pulls remote docs cleanly without uploading starter doc
+    const reSync = reconcileCloudDocuments({
+      localDocuments: defaults.documents,
+      remoteDocuments: [
+        {
+          id: 'prd-cloud-remote',
+          title: 'PRD Cloud',
+          summary: '',
+          status: 'draft',
+          content: '# PRD Cloud',
+          createdAt: '2026-12-12T08:00:00.000Z',
+          updatedAt: '2026-12-12T08:00:00.000Z',
+          history: [],
+        },
+      ],
+      ledger: defaults.cloudLedger,
+      workspaceSignature: buildWorkspaceSignature(defaults.cloudSettings),
+    });
+    expect(reSync.documentsToUpload).toHaveLength(0);
+    expect(reSync.mergedDocuments.map((d) => d.id)).toEqual(['prd-cloud-remote']);
+  });
+
+  it('throws AppAccessRejectedError with readable message when /api/cloud-db rejects APP_ACCESS_CODE', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'APP_ACCESS_REQUIRED',
+              message: 'Kode akses aplikasi belum dimasukkan atau tidak sesuai.',
+            },
+          }),
+          {
+            status: 401,
+            headers: {
+              'content-type': 'application/json',
+              [APP_ACCESS_REJECTED_HEADER]: 'required',
+            },
+          },
+        ),
+      ),
+    );
+
+    await expect(
+      fetchCloudDocuments(DEFAULT_CLOUD_SYNC_SETTINGS, {
+        preferServerProxy: true,
+      }),
+    ).rejects.toBeInstanceOf(AppAccessRejectedError);
+
+    await expect(
+      fetchCloudDocuments(DEFAULT_CLOUD_SYNC_SETTINGS, {
+        preferServerProxy: true,
+      }),
+    ).rejects.toThrow('Kode akses aplikasi belum dimasukkan atau tidak sesuai.');
   });
 });

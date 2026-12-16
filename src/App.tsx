@@ -51,11 +51,15 @@ import {
   syncConfiguredProvidersModels,
 } from './services/aiClient';
 import {
+  APP_ACCESS_STORAGE_KEY,
   checkServerAiStatus,
   getAppAccessCode,
+  isMissingOrInvalidAppAccessCode,
   saveAppAccessCode,
+  shouldResetWorkspaceForAccessState,
 } from './services/appAccess';
 import {
+  AppAccessRejectedError,
   buildWorkspaceSignature,
   checkServerCloudDbStatus,
   deleteCloudDocument,
@@ -81,6 +85,7 @@ import {
   loadCloudSyncSettings,
   loadDocuments,
   loadThemePreference,
+  resetDeviceStorageToDefaults,
   saveActiveDocId,
   saveAiSettings,
   saveCachedModels,
@@ -203,6 +208,9 @@ export function App() {
   const [isInitialBooting, setIsInitialBooting] = useState<boolean>(true);
   const [bootProgress, setBootProgress] = useState<number>(0);
   const [isSyncingModelsBg, setIsSyncingModelsBg] = useState<boolean>(false);
+  const [copilotAutoSuggestNonce, setCopilotAutoSuggestNonce] =
+    useState<number>(0);
+  const [copilotResetEpoch, setCopilotResetEpoch] = useState<number>(0);
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [bannerMessage, setBannerMessage] = useState<{
     type: 'info' | 'error';
@@ -219,6 +227,7 @@ export function App() {
   const autoSaveTimerRef = useRef<number | null>(null);
   const syncInFlightRef = useRef<boolean>(false);
   const lastCloudPullEpochRef = useRef<number>(0);
+  const workspaceResetEpochRef = useRef<number>(0);
 
   // Apply dark mode class, colorScheme & immediate backgroundColor on root <html>
   useEffect(() => {
@@ -287,6 +296,79 @@ export function App() {
     );
   };
 
+  const resetWorkspaceToDeviceDefault = () => {
+    workspaceResetEpochRef.current += 1;
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    dirtyDocIdsRef.current.clear();
+    lastCloudPullEpochRef.current = 0;
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsGenerating(false);
+    setIsThinkingStream(false);
+    setLoadingPhase(1);
+    setStreamStatusLabel('');
+    setIsSyncingModelsBg(false);
+
+    const defaults = resetDeviceStorageToDefaults();
+
+    documentsRef.current = defaults.documents;
+    setDocuments(defaults.documents);
+    setActiveDocId(defaults.activeDocId);
+
+    setAiSettings(defaults.aiSettings);
+    setCachedModels(defaults.cachedModels);
+    setServerAiKeys({});
+
+    cloudSettingsRef.current = defaults.cloudSettings;
+    setCloudSettings(defaults.cloudSettings);
+    setLastCloudSyncedAt(null);
+    setCloudErrorMsg(null);
+    setCloudRuntimeState('local-only');
+
+    setSearchQuery('');
+    setQuickPrompt('');
+    setCopilotResetEpoch((prev) => prev + 1);
+    setViewMode('preview');
+    setIsSettingsOpen(false);
+    setIsCloudModalOpen(false);
+    setIsWizardOpen(false);
+    setShowExportMenu(false);
+  };
+
+  const handleAccessRevokedOrRejected = (options?: {
+    openModal?: boolean;
+    bannerText?: string;
+  }) => {
+    saveAppAccessCode('');
+    setAppAccessRequired(true);
+    setAppAccessGranted(false);
+    const lockedCloudStatus: ServerCloudDbStatus = {
+      configuredOnServer: false,
+      provider: null,
+      requiresAccessCode: serverCloudStatusRef.current.requiresAccessCode,
+      requiresAppAccess: true,
+    };
+    serverCloudStatusRef.current = lockedCloudStatus;
+    setServerCloudStatus(lockedCloudStatus);
+    resetWorkspaceToDeviceDefault();
+    if (options?.openModal) {
+      setIsAppAccessModalOpen(true);
+    }
+    if (options?.bannerText) {
+      setBannerMessage({
+        type: 'info',
+        text: options.bannerText,
+      });
+    }
+  };
+
   const runCloudReconcile = async (params?: {
     overrideSettings?: CloudSyncSettings;
     overrideServerStatus?: ServerCloudDbStatus;
@@ -304,6 +386,7 @@ export function App() {
     }
 
     if (syncInFlightRef.current && params?.silent) return;
+    const resetEpoch = workspaceResetEpochRef.current;
     syncInFlightRef.current = true;
     setCloudRuntimeState('syncing');
     setCloudErrorMsg(null);
@@ -317,6 +400,8 @@ export function App() {
       const remote = await fetchCloudDocuments(effSettings, {
         preferServerProxy,
       });
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+
       const currentLedger = loadCloudSyncLedger();
 
       const reconciled = reconcileCloudDocuments({
@@ -339,6 +424,8 @@ export function App() {
           preferServerProxy,
         });
       }
+
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
 
       saveCloudSyncLedger(reconciled.nextLedger);
       dirtyDocIdsRef.current.clear();
@@ -363,6 +450,18 @@ export function App() {
         });
       }
     } catch (err) {
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+      if (err instanceof AppAccessRejectedError) {
+        handleAccessRevokedOrRejected({
+          openModal: true,
+          bannerText:
+            'Kode akses server tidak valid atau telah dicabut. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
+        });
+        if (params?.throwOnError) {
+          throw err;
+        }
+        return;
+      }
       const offline = isNetworkOfflineError(err);
       const msg =
         err instanceof Error
@@ -417,6 +516,7 @@ export function App() {
         const pushedVersions = new Map(
           docsToPush.map((d) => [d.id, d.updatedAt]),
         );
+        const resetEpoch = workspaceResetEpochRef.current;
         setCloudRuntimeState('syncing');
 
         try {
@@ -430,6 +530,8 @@ export function App() {
               ),
             },
           );
+          if (resetEpoch !== workspaceResetEpochRef.current) return;
+
           const wsSig = buildWorkspaceSignature(effSettings);
           const ledger = loadCloudSyncLedger();
           const wsSynced = { ...(ledger.syncedMapByWorkspace[wsSig] ?? {}) };
@@ -462,6 +564,15 @@ export function App() {
             setCloudRuntimeState('synced');
           }
         } catch (err) {
+          if (resetEpoch !== workspaceResetEpochRef.current) return;
+          if (err instanceof AppAccessRejectedError) {
+            handleAccessRevokedOrRejected({
+              openModal: true,
+              bannerText:
+                'Kode akses server tidak valid atau telah dicabut. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
+            });
+            return;
+          }
           const offline = isNetworkOfflineError(err);
           setCloudRuntimeState(offline ? 'offline-fallback' : 'error');
           setCloudErrorMsg(
@@ -482,12 +593,15 @@ export function App() {
     if (!isCloudSyncConfigured(effSettings, effServerStatus)) return;
 
     const wsSig = buildWorkspaceSignature(effSettings);
+    const resetEpoch = workspaceResetEpochRef.current;
     setCloudRuntimeState('syncing');
 
     try {
       const { syncedAt } = await deleteCloudDocument(effSettings, docId, {
         preferServerProxy: shouldUseServerProxy(effSettings, effServerStatus),
       });
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+
       const ledger = loadCloudSyncLedger();
       const wsSynced = { ...(ledger.syncedMapByWorkspace[wsSig] ?? {}) };
       delete wsSynced[docId];
@@ -511,6 +625,15 @@ export function App() {
       setCloudErrorMsg(null);
       setCloudRuntimeState('synced');
     } catch (err) {
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+      if (err instanceof AppAccessRejectedError) {
+        handleAccessRevokedOrRejected({
+          openModal: true,
+          bannerText:
+            'Kode akses server tidak valid atau telah dicabut. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
+        });
+        return;
+      }
       const ledger = loadCloudSyncLedger();
       const existingDeletes = new Set(
         ledger.pendingDeletesByWorkspace[wsSig] ?? [],
@@ -536,6 +659,7 @@ export function App() {
   const refreshServerCapabilities = async (options?: {
     openModalIfLocked?: boolean;
     runSync?: boolean;
+    resetIfLocked?: boolean;
   }) => {
     const [aiStatus, cloudStatus] = await Promise.all([
       checkServerAiStatus(),
@@ -554,6 +678,23 @@ export function App() {
 
     serverCloudStatusRef.current = cloudStatus;
     setServerCloudStatus(cloudStatus);
+
+    const shouldReset =
+      options?.resetIfLocked !== false &&
+      shouldResetWorkspaceForAccessState({
+        accessRequired,
+        accessGranted,
+        storedCode: getAppAccessCode(),
+      });
+
+    if (shouldReset) {
+      saveAppAccessCode('');
+      resetWorkspaceToDeviceDefault();
+      if (options?.openModalIfLocked) {
+        setIsAppAccessModalOpen(true);
+      }
+      return { aiStatus, cloudStatus, accessGranted: false };
+    }
 
     if (accessRequired && !accessGranted && options?.openModalIfLocked) {
       setIsAppAccessModalOpen(true);
@@ -658,15 +799,45 @@ export function App() {
     saveAiSettings(aiSettings);
   }, [aiSettings]);
 
+  // Sync device lock / reset across browser tabs if APP_ACCESS_CODE is removed elsewhere
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key !== APP_ACCESS_STORAGE_KEY) return;
+      if (isMissingOrInvalidAppAccessCode(e.newValue) && appAccessRequired) {
+        handleAccessRevokedOrRejected({
+          openModal: true,
+          bannerText:
+            'Kode akses server dihapus dari tab lain. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
+        });
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [appAccessRequired]);
+
   const handleVerifyAppAccessCode = async (code: string): Promise<boolean> => {
-    const previousCode = getAppAccessCode();
-    saveAppAccessCode(code);
+    const trimmed = code.trim();
+    if (isMissingOrInvalidAppAccessCode(trimmed)) {
+      if (appAccessRequired && !appAccessGranted) {
+        handleAccessRevokedOrRejected();
+      }
+      return false;
+    }
+
+    const candidateStatus = await checkServerAiStatus(undefined, trimmed);
+    if (!candidateStatus.reachable || !candidateStatus.accessGranted) {
+      if (appAccessRequired && !appAccessGranted) {
+        handleAccessRevokedOrRejected();
+      }
+      return false;
+    }
+
+    saveAppAccessCode(trimmed);
     const { accessGranted } = await refreshServerCapabilities({
       openModalIfLocked: false,
       runSync: true,
     });
     if (!accessGranted) {
-      saveAppAccessCode(previousCode);
       return false;
     }
     setBannerMessage({
@@ -678,15 +849,18 @@ export function App() {
 
   const handleRevokeAppAccessCode = async (): Promise<void> => {
     saveAppAccessCode('');
+    resetWorkspaceToDeviceDefault();
+    setAppAccessGranted(false);
     await refreshServerCapabilities({
       openModalIfLocked: false,
       runSync: false,
+      resetIfLocked: false,
     });
     setCloudRuntimeState('local-only');
     setCloudErrorMsg(null);
     setBannerMessage({
       type: 'info',
-      text: 'Kode akses server dihapus dari perangkat ini.',
+      text: 'Kode akses server dihapus. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
     });
   };
 
@@ -1023,6 +1197,7 @@ export function App() {
 
       setActiveDocId(targetDocId);
       setViewMode('preview');
+      setCopilotAutoSuggestNonce((prev) => prev + 1);
 
       setBannerMessage({
         type: 'info',
@@ -1380,6 +1555,7 @@ export function App() {
       );
     }
 
+    const resetEpoch = workspaceResetEpochRef.current;
     setCloudRuntimeState('syncing');
     try {
       const currentDocs = documentsRef.current;
@@ -1393,6 +1569,8 @@ export function App() {
           ),
         },
       );
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+
       const wsSig = buildWorkspaceSignature(targetSettings);
       const ledger = loadCloudSyncLedger();
       const wsSynced: Record<string, string> = {
@@ -1419,6 +1597,15 @@ export function App() {
         throwOnError: true,
       });
     } catch (err) {
+      if (resetEpoch !== workspaceResetEpochRef.current) return;
+      if (err instanceof AppAccessRejectedError) {
+        handleAccessRevokedOrRejected({
+          openModal: true,
+          bannerText:
+            'Kode akses server tidak valid atau telah dicabut. Riwayat dokumen, pengaturan DB, dan API Key di perangkat ini telah dikembalikan ke default.',
+        });
+        throw err;
+      }
       const offline = isNetworkOfflineError(err);
       setCloudRuntimeState(offline ? 'offline-fallback' : 'error');
       setCloudErrorMsg(
@@ -2404,7 +2591,18 @@ export function App() {
 
                 {/* AI Co-Pilot Refine Bar */}
                 <AiRefineBar
+                  documentId={activeDoc.id}
+                  documentTitle={activeDoc.title}
+                  documentSummary={activeDoc.summary}
+                  documentContent={activeDoc.content}
                   isGenerating={isGenerating}
+                  hasActiveApiKey={hasActiveApiKey}
+                  aiSettings={aiSettings}
+                  serverAiKeys={serverAiKeys}
+                  cachedModels={cachedModels}
+                  onUpdateCachedModels={handleUpdateCachedModels}
+                  autoSuggestNonce={copilotAutoSuggestNonce}
+                  resetEpoch={copilotResetEpoch}
                   onStopGeneration={handleStopGeneration}
                   onRunRefine={handleRunRefine}
                   history={activeDoc.history ?? []}

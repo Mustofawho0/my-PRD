@@ -14,12 +14,15 @@ import {
   generateAiCompletionStream,
 } from '../services/aiClient';
 import {
+  buildCopilotSuggestionPrompts,
   buildDirectPromptPrdPrompts,
+  buildLocalContextualRefineActions,
   buildPrdGenerationPrompts,
   buildPrdRefinePrompts,
   buildProductIdeaSuggestionPrompts,
   detectPrdLanguage,
   drawUnusedIdeaDomains,
+  parseCopilotRefineSuggestions,
   parseProductIdeaSuggestions,
   QUICK_REFINE_ACTIONS,
 } from '../services/prdPrompts';
@@ -867,5 +870,157 @@ describe('Dynamic AI Product Idea Suggestions (buildProductIdeaSuggestionPrompts
         'Aplikasi Baru',
       ),
     ).toBe('# Aplikasi Baru\n\n## 1. Ringkasan\nIsi.');
+  });
+
+  it('generates document-aware local Co-Pilot actions instead of static templates across domains and languages', () => {
+    // Blank document produces no irrelevant refine chips
+    expect(
+      buildLocalContextualRefineActions({ title: 'Dokumen Tanpa Judul', content: '' }),
+    ).toEqual([]);
+
+    // Indonesian payment + RBAC document produces domain-specific suggestions & targeted section sharpen
+    const qrisDoc = `# KasirKilat: Aplikasi POS UMKM
+## 1. Ringkasan
+KasirKilat membantu kasir dan pemilik toko menerima pembayaran QRIS secara cepat.
+## 2. Alur Kerja Transaksi
+Kasir memindai barang dan membuat kode QRIS untuk dibayar pembeli.`;
+
+    const idActions = buildLocalContextualRefineActions({
+      title: 'KasirKilat: Aplikasi POS UMKM',
+      content: qrisDoc,
+    });
+    expect(idActions.length).toBeGreaterThanOrEqual(4);
+    expect(idActions.some((a) => /QRIS|Pembayaran Gagal/i.test(a.label))).toBe(true);
+    expect(
+      idActions.some((a) => a.mode === 'correct' && a.label.includes('Bab 2')),
+    ).toBe(true);
+
+    // English document with API/sync generates English contextual chips
+    const enDoc = `# FleetSync: Cold-Chain Dispatch
+## 1. Summary
+FleetSync connects drivers and dispatchers with offline sync and REST API telemetry.
+## 2. Core Workflows
+Drivers log temperature checkpoints while offline and sync automatically on reconnect.`;
+
+    const enActions = buildLocalContextualRefineActions({
+      title: 'FleetSync: Cold-Chain Dispatch',
+      content: enDoc,
+    });
+    expect(enActions.length).toBeGreaterThanOrEqual(4);
+    expect(enActions.some((a) => /API|Offline/i.test(a.label))).toBe(true);
+    expect(
+      enActions.some((a) => a.mode === 'correct' && a.label.includes('Sec 2')),
+    ).toBe(true);
+  });
+
+  it('builds and parses on-demand AI Co-Pilot suggestions grounded in document outline and deduplicated against prior labels', () => {
+    const doc = `# MediTrack: Klinik Gigi Digital
+## 1. Ringkasan
+Aplikasi reservasi pasien dan pencatatan rekam medis gigi.
+## 2. Alur Pendaftaran Pasien
+Pasien memilih jadwal dokter gigi dan menerima konfirmasi WhatsApp.`;
+
+    const prompts = buildCopilotSuggestionPrompts({
+      title: 'MediTrack: Klinik Gigi Digital',
+      content: doc,
+      summary: 'Aplikasi reservasi pasien klinik gigi',
+      excludeLabels: ['+ Matriks Hak Akses Dokter'],
+      count: 4,
+    });
+    expect(prompts.userPrompt).toContain('## 1. Ringkasan');
+    expect(prompts.userPrompt).toContain('## 2. Alur Pendaftaran Pasien');
+    expect(prompts.userPrompt).toContain('Matriks Hak Akses Dokter');
+    expect(prompts.systemPrompt).toContain('JSON array');
+
+    const rawAiReply = `\`\`\`json
+[
+  {
+    "label": "+ Matriks Hak Akses Dokter",
+    "mode": "append",
+    "prompt": "Tambahkan matriks hak akses untuk dokter gigi dan resepsionis.",
+    "reason": "Sudah pernah muncul sebelumnya."
+  },
+  {
+    "label": "Alur Pembatalan & Reschedule Janji",
+    "mode": "append",
+    "prompt": "Tambahkan bab baru alur pembatalan dan penjadwalan ulang janji pasien termasuk batas waktu H-2.",
+    "reason": "Belum ada aturan pembatalan janji."
+  },
+  {
+    "label": "Pertajam Bab 2: Validasi Bentrok Jadwal",
+    "mode": "correct",
+    "prompt": "Perbaiki Bab 2 dengan menambahkan validasi bentrok kursi dokter dan kegagalan kirim notifikasi WhatsApp.",
+    "reason": "Bab 2 belum menangani kondisi bentrok slot."
+  }
+]
+\`\`\``;
+
+    const parsed = parseCopilotRefineSuggestions(rawAiReply, [
+      '+ Matriks Hak Akses Dokter',
+    ]);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({
+      label: '+ Alur Pembatalan & Reschedule Janji',
+      mode: 'append',
+      reason: 'Belum ada aturan pembatalan janji.',
+    });
+    expect(parsed[1]).toMatchObject({
+      label: 'Pertajam Bab 2: Validasi Bentrok Jadwal',
+      mode: 'correct',
+    });
+  });
+
+  it('detects broader domains (scheduling, inventory, AI guardrails) and flags thin arbitrary sections by exact heading', () => {
+    // Broad domain: scheduling + AI recommendation + WhatsApp notification
+    const salonAiDoc = `# GlamourBook: Reservasi Salon Pintar
+## 1. Ringkasan
+Aplikasi booking kursi salon dengan rekomendasi gaya rambut berbasis AI dan pengingat WhatsApp.
+## 2. Alur Pemesanan
+Pelanggan memilih jadwal kapster dan mengonfirmasi reservasi.`;
+
+    const salonActions = buildLocalContextualRefineActions({
+      title: 'GlamourBook: Reservasi Salon Pintar',
+      content: salonAiDoc,
+    });
+    expect(
+      salonActions.some((a) => /Bentrok Jadwal|Reschedule/i.test(a.label)),
+    ).toBe(true);
+    expect(
+      salonActions.some((a) => /Guardrail AI/i.test(a.label)),
+    ).toBe(true);
+
+    // Niche domain without predefined keywords: thin section gets targeted sharpen by exact title
+    const nicheDoc = `# TambakNusa: Pemantauan Budidaya Udang
+## 1. Ringkasan
+Catatan operasional budidaya udang vaname untuk petambak mandiri.
+## 2. Pengukuran Kualitas Air
+Petambak mencatat kadar pH dan salinitas kolam setiap pagi.
+## 3. Strategi QA & Kriteria Penerimaan
+Pengujian dilakukan pada form pencatatan pH dengan skenario gagal input di luar rentang.`;
+
+    const nicheActions = buildLocalContextualRefineActions({
+      title: 'TambakNusa: Pemantauan Budidaya Udang',
+      content: nicheDoc,
+    });
+    expect(
+      nicheActions.some(
+        (a) =>
+          a.mode === 'correct' &&
+          a.label.includes('Bab 2') &&
+          /Pengukuran Kualitas/i.test(a.label),
+      ),
+    ).toBe(true);
+
+    // AI Co-Pilot prompt annotates section depth & missing failure handling in outline
+    const aiPrompt = buildCopilotSuggestionPrompts({
+      title: 'TambakNusa: Pemantauan Budidaya Udang',
+      content: nicheDoc,
+    });
+    expect(aiPrompt.userPrompt).toContain(
+      '## 2. Pengukuran Kualitas Air (ringkas',
+    );
+    expect(aiPrompt.userPrompt).toContain('belum ada skenario gagal');
+    expect(aiPrompt.systemPrompt).toContain('Logika Bisnis & Domain Produk');
+    expect(aiPrompt.systemPrompt).toContain('Pengalaman Pengguna (UX)');
   });
 });

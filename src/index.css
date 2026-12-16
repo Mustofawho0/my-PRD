@@ -149,6 +149,8 @@
 .prd-prose p {
   margin-top: 0.65rem;
   margin-bottom: 0.85rem;
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .prd-prose ul,
@@ -176,6 +178,8 @@
 .prd-prose li {
   margin-top: 0.3rem;
   margin-bottom: 0.3rem;
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .prd-prose blockquote {
@@ -184,6 +188,8 @@
   margin: 1rem 0;
   background-color: rgba(13, 148, 136, 0.08);
   border-radius: 0 0.5rem 0.5rem 0;
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .prd-prose code:not(pre code) {

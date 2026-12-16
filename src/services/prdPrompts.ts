@@ -568,7 +568,15 @@ Tuliskan dokumen lengkap hasil revisi:`,
   };
 }
 
-export const QUICK_REFINE_ACTIONS = [
+export interface RefineQuickAction {
+  id: string;
+  label: string;
+  mode: RefineMode;
+  prompt: string;
+  reason?: string;
+}
+
+export const QUICK_REFINE_ACTIONS: RefineQuickAction[] = [
   {
     id: 'business_flow',
     label: '+ Alur Kerja & Aturan Bisnis (BRD)',
@@ -612,6 +620,816 @@ export const QUICK_REFINE_ACTIONS = [
       'Tambahkan bab baru Tinjauan Kualitas Dokumen & Rencana dalam Bahasa Indonesia baku menggunakan kontrak tinjauan yysun/project-manager: awali dengan Penilaian Saat Ini (pisahkan fakta dari penilaian), lanjutkan dengan 3 sub-bagian ringkas Cacat Penghambat, Rekomendasi, dan Kelebihan Utama (tulis Tidak Ada bila kosong), lalu tutup dengan tepat satu Tindakan Berikutnya yang Disarankan secara konkret beserta alasan dan pemilik/prasyarat yang belum terpenuhi.',
   },
 ];
+
+interface ParsedPrdSection {
+  number: number;
+  title: string;
+  lower: string;
+  body: string;
+  charCount: number;
+  hasFailureHandling: boolean;
+}
+
+const FAILURE_HANDLING_RE =
+  /\b(gagal|error|ditolak|pengecualian|exception|fallback|timeout|konflik|conflict|retry|rollback|invalid|tidak\s+valid|failure|edge\s*case|boundary)\b/i;
+
+function extractDocumentH2Sections(content: string): ParsedPrdSection[] {
+  if (!content.trim()) return [];
+  const withoutCode = content.replace(/```[\s\S]*?(```|$)/g, '');
+  const sections: ParsedPrdSection[] = [];
+  let current: { number: number; title: string; lower: string; lines: string[] } | null =
+    null;
+  let autoIndex = 0;
+
+  const flushCurrent = () => {
+    if (!current) return;
+    const body = current.lines.join('\n').trim();
+    sections.push({
+      number: current.number,
+      title: current.title,
+      lower: current.lower,
+      body,
+      charCount: body.length,
+      hasFailureHandling: FAILURE_HANDLING_RE.test(body),
+    });
+  };
+
+  for (const line of withoutCode.split(/\r?\n/)) {
+    const match = line.match(/^##\s+(?:(\d+)[.)]?\s+)?(.+)$/);
+    if (match) {
+      flushCurrent();
+      autoIndex += 1;
+      const explicitNum = match[1] ? parseInt(match[1], 10) : autoIndex;
+      const cleanTitle = match[2].replace(/[*_`]/g, '').trim();
+      if (!cleanTitle) {
+        current = null;
+        continue;
+      }
+      current = {
+        number: Number.isFinite(explicitNum) ? explicitNum : autoIndex,
+        title: cleanTitle,
+        lower: cleanTitle.toLowerCase(),
+        lines: [],
+      };
+      continue;
+    }
+    if (current) {
+      current.lines.push(line);
+    }
+  }
+  flushCurrent();
+  return sections;
+}
+
+function extractDocumentRoles(content: string): string[] {
+  const roles = new Set<string>();
+  // Match User Stories: "Sebagai <Role>," / "As a <Role>,"
+  const storyMatches = content.matchAll(
+    /\b(?:sebagai|as\s+an?)\s+([A-Za-zÀ-ÿ0-9\s/&-]{2,36}?)(?:,|\s+(?:saya|i\s+want))/gi,
+  );
+  for (const m of storyMatches) {
+    const role = m[1]?.trim();
+    if (role && role.length >= 2) roles.add(role);
+  }
+  // Match persona table rows: "| **Rina (Product Manager)** |"
+  const personaMatches = content.matchAll(
+    /^\|\s*\*\*[^|()]{1,28}\(([^|()]{2,32})\)\*\*\s*\|/gm,
+  );
+  for (const m of personaMatches) {
+    const role = m[1]?.trim();
+    if (role) roles.add(role);
+  }
+  return Array.from(roles).slice(0, 4);
+}
+
+function extractShortProductSubject(title: string, content: string): string {
+  const h1Match = content.match(/^#\s+(.+)$/m);
+  const raw = (h1Match?.[1] || title || '').replace(/[*_`]/g, '').trim();
+  if (!raw || /^dokumen\s+(?:baru|tanpa judul)$/i.test(raw)) return '';
+  const beforeColon = raw.split(':')[0]?.trim() || raw;
+  return beforeColon.length <= 28 ? beforeColon : `${beforeColon.slice(0, 25).trim()}...`;
+}
+
+function shortenHeadingTitle(title: string, maxLen = 24): string {
+  const clean = title.replace(/^\d+[.)]?\s*/, '').trim();
+  return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 3).trim()}...`;
+}
+
+interface DomainRuleSpec {
+  id: string;
+  signal: RegExp;
+  alreadyCovered: RegExp;
+  buildId: (subject: string, subjectTag: string, rolesHint: string) => Omit<RefineQuickAction, 'id'>;
+  buildEn: (subject: string, subjectTag: string, rolesHint: string) => Omit<RefineQuickAction, 'id'>;
+}
+
+const CONTEXTUAL_DOMAIN_RULES: readonly DomainRuleSpec[] = [
+  {
+    id: 'ctx_payment_edge',
+    signal:
+      /\b(bayar|pembayaran|qris|invoice|faktur|tagihan|checkout|billing|payment|refund|saldo|transaksi|dompet|ewallet|stripe|midtrans|langganan|subscription|komisi|royalti|cicilan|pinjaman)\b/i,
+    alreadyCovered: /refund|rekonsiliasi|reconcil|idempoten|chargeback|webhook\s*(?:gagal|fail)/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Alur Pembayaran Gagal, Refund & Rekonsiliasi',
+      mode: 'append',
+      reason: `Dokumen menyebut alur transaksi/pembayaran${subjectTag}, namun aturan gagal, refund, dan rekonsiliasi belum rinci.`,
+      prompt: `Tambahkan bab baru Penanganan Transaksi Gagal, Idempotensi, Refund & Rekonsiliasi khusus untuk${subjectTag || ' produk ini'}: jelaskan penanganan callback/webhook terlambat atau ganda, status rekonsiliasi keuangan, alur pengembalian dana, serta tabel transisi status transaksi yang dapat diaudit.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Payment Failures, Refund & Reconciliation',
+      mode: 'append',
+      reason: `Document mentions transactions/billing for${subjectTag || ' this product'} without failure or reconciliation rules.`,
+      prompt: `Add a new section covering Payment Failure Handling, Idempotency, Refunds, and Reconciliation specifically for${subjectTag || ' this product'}: specify timeout/duplicate callback handling, settlement reconciliation states, user recovery paths, and an auditable state-transition table.`,
+    }),
+  },
+  {
+    id: 'ctx_booking_schedule',
+    signal:
+      /\b(booking|reservasi|jadwal|penjadwalan|antrean|queue|shift|slot|kalender|calendar|appointment|janji\s*temu|sewa|rental|syuting|kamar|kursi)\b/i,
+    alreadyCovered:
+      /bentrok\s*(?:jadwal|slot)|double\s*book|reschedule|pembatalan\s*(?:otomatis|sepihak)|no[-\s]?show|overbook/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Aturan Bentrok Jadwal, Pembatalan & Reschedule',
+      mode: 'append',
+      reason: `Dokumen memiliki alur penjadwalan/reservasi${subjectTag}, namun kebijakan bentrok slot, reschedule, dan no-show belum rinci.`,
+      prompt: `Tambahkan bab baru Aturan Bentrok Jadwal, Pembatalan, Reschedule & Batas Kapasitas khusus untuk${subjectTag || ' sistem ini'}: jelaskan mekanisme penguncian slot agar tidak terjadi pemesanan ganda, batas waktu pembatalan/reschedule, penanganan keterlambatan atau no-show, dan daftar tunggu otomatis.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Scheduling Conflicts, Cancellation & Reschedule',
+      mode: 'append',
+      reason: `Document involves booking/scheduling for${subjectTag || ' this product'} without conflict or cancellation policies.`,
+      prompt: `Add a new section detailing Slot Locking, Double-Booking Prevention, Cancellation/Reschedule Windows, and No-Show Handling for${subjectTag || ' this system'}, including clear state transitions and exception paths.`,
+    }),
+  },
+  {
+    id: 'ctx_inventory_logistics',
+    signal:
+      /\b(stok|stock|inventori|inventory|gudang|warehouse|logistik|logistics|armada|fleet|kurir|pengiriman|shipment|palet|cold[-\s]?chain|sensor|suhu|barang|sku|aset|asset)\b/i,
+    alreadyCovered:
+      /stock\s*opname|selisih\s*stok|stok\s*(?:minus|habis)|backorder|chain\s*of\s*custody|proof\s*of\s*delivery|retur\s*barang/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Kontrol Stok, Selisih Lapangan & Retur',
+      mode: 'append',
+      reason: `Dokumen berkaitan dengan stok/aset/logistik${subjectTag}, namun aturan selisih, kehabisan stok, dan retur belum dirinci.`,
+      prompt: `Tambahkan bab baru Kontrol Pergerakan Stok, Penanganan Selisih Lapangan & Alur Retur khusus untuk${subjectTag || ' operasional ini'}: uraikan validasi stok minus atau reservasi stok paralel, pencatatan bukti serah terima, penyesuaian selisih audit/opname, serta penanganan barang rusak atau retur.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Stock Controls, Discrepancies & Returns',
+      mode: 'append',
+      reason: `Document covers inventory/assets/logistics for${subjectTag || ' this product'} without discrepancy or return rules.`,
+      prompt: `Add a new section covering Concurrent Stock Locking, Field Discrepancy Reconciliation, Proof-of-Delivery/Handover, and Return/Damage Handling tailored to${subjectTag || ' this operation'}.`,
+    }),
+  },
+  {
+    id: 'ctx_ai_guardrails',
+    signal:
+      /\b(ai|llm|chatbot|prompt|rekomendasi|recommendation|machine\s*learning|prediksi|ocr|klasifikasi|otomatis\s*menghasilkan|generative|agent)\b/i,
+    alreadyCovered:
+      /hallucin|halusinasi|guardrail|human[-\s]in[-\s]the[-\s]loop|fallback\s*manual|evaluasi\s*(?:akurasi|model)|confidence\s*score/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Guardrail AI, Evaluasi Akurasi & Fallback Manual',
+      mode: 'append',
+      reason: `Dokumen memanfaatkan AI/otomasi${subjectTag}, namun batasan kualitas output dan fallback saat AI keliru belum diatur.`,
+      prompt: `Tambahkan bab baru Guardrail AI, Evaluasi Kualitas Output & Jalur Fallback Manual khusus untuk${subjectTag || ' fitur AI ini'}: jelaskan batasan konten/privasi prompt, cara pengguna meninjau atau mengoreksi hasil AI, penanganan saat layanan AI timeout/limit, dan kriteria evaluasi akurasi yang dapat diukur.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ AI Guardrails, Evaluation & Manual Fallback',
+      mode: 'append',
+      reason: `Document relies on AI/automation for${subjectTag || ' this product'} without guardrails or fallback behavior.`,
+      prompt: `Add a new section covering AI Output Guardrails, Prompt/Data Privacy Boundaries, Human-in-the-Loop Override, Provider Timeout Fallback, and Quality Evaluation criteria tailored to${subjectTag || ' this product'}.`,
+    }),
+  },
+  {
+    id: 'ctx_notifications_escalation',
+    signal:
+      /\b(notifikasi|notification|whatsapp|email|sms|pengingat|reminder|alert|peringatan|eskalasi|escalation|push|broadcast)\b/i,
+    alreadyCovered:
+      /throttl|opt[-\s]?out|preferensi\s*notifikasi|quiet\s*hours|gagal\s*kirim\s*(?:notifikasi|whatsapp|email)|delivery\s*status/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Strategi Notifikasi, Pengingat & Eskalasi',
+      mode: 'append',
+      reason: `Dokumen menyebut notifikasi/pengingat${subjectTag}, namun pemicu, kanal cadangan, dan aturan anti-spam belum rinci.`,
+      prompt: `Tambahkan bab baru Strategi Notifikasi, Pengingat & Eskalasi khusus untuk${subjectTag || ' produk ini'}: susun matriks kejadian pemicu, kanal utama & cadangan (in-app/WhatsApp/email), penanganan gagal kirim, batas frekuensi (anti-spam), serta eskalasi bila tidak ditindaklanjuti.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Notifications, Reminders & Escalation Rules',
+      mode: 'append',
+      reason: `Document mentions notifications/alerts for${subjectTag || ' this product'} without channel fallback or throttling rules.`,
+      prompt: `Add a new section covering Notification Triggers, Channel Fallbacks, Delivery Failure Retries, Throttling/Opt-Out Controls, and Unacknowledged Escalation Rules tailored to${subjectTag || ' this product'}.`,
+    }),
+  },
+  {
+    id: 'ctx_rbac_matrix',
+    signal:
+      /\b(role|peran|persona|admin|hak\s*akses|izin|permission|rbac|login|autentikasi|auth|sso|oauth|approv|persetujuan|supervisor|manager)\b/i,
+    alreadyCovered:
+      /matriks\s*(?:hak\s*akses|izin|peran)|rbac|permission\s*matrix|access\s*matrix|authorization\s*matrix/i,
+    buildId: (subject, _st, rolesHint) => ({
+      label: `+ Matriks Hak Akses & Persetujuan${subject ? ` (${subject})` : ''}`,
+      mode: 'append',
+      reason: 'Dokumen memuat beberapa peran pengguna, tetapi matriks izin akses & alur persetujuan belum dipetakan.',
+      prompt: `Tambahkan bab baru Matriks Hak Akses, Izin Peran (RBAC) & Alur Persetujuan${rolesHint ? ` untuk peran ${rolesHint}` : ' yang merujuk langsung pada peran pengguna di dokumen ini'}: petakan izin Lihat/Buat/Ubah/Hapus/Setujui per kapabilitas utama, perilaku saat akses ditolak, serta kebutuhan jejak audit.`,
+    }),
+    buildEn: (subject, _st, rolesHint) => ({
+      label: `+ Role, Permission & Approval Matrix${subject ? ` (${subject})` : ''}`,
+      mode: 'append',
+      reason: 'Multiple user roles appear in the document without an explicit permission and approval matrix.',
+      prompt: `Add a new Role, Permission (RBAC) & Approval Matrix section${rolesHint ? ` covering ${rolesHint}` : ' tailored to the exact user roles in this document'}: map Create/Read/Update/Delete/Approve boundaries, unauthorized responses, and audit constraints.`,
+    }),
+  },
+  {
+    id: 'ctx_api_resilience',
+    signal:
+      /\b(api|webhook|endpoint|sinkron|sync|offline|realtime|real-time|integrasi|integration|cache|antrean|third[-\s]?party|eksternal)\b/i,
+    alreadyCovered:
+      /retry|backoff|idempoten|konflik\s*(?:data|sinkron)|conflict\s*resolution|rate\s*limit|circuit\s*breaker/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Kontrak API, Retry & Resolusi Konflik Data',
+      mode: 'append',
+      reason: 'Dokumen menyebut integrasi/API/sinkronisasi tanpa aturan kegagalan jaringan & konflik data.',
+      prompt: `Tambahkan bab baru Kontrak Integrasi API, Kebijakan Retry & Resolusi Konflik Data khusus untuk${subjectTag || ' sistem ini'}: uraikan batas payload/kepemilikan endpoint, penanganan timeout/rate-limit, mekanisme pemulihan saat koneksi terputus, dan pesan kesalahan yang teramati pengguna.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ API Contracts, Retries & Offline Conflicts',
+      mode: 'append',
+      reason: 'Integrations/sync are mentioned without explicit API failure, retry, or conflict rules.',
+      prompt: `Add a new section detailing System/API Contracts, Failure Retries, Rate Limits, and Offline/Sync Conflict Resolution tailored to${subjectTag || ' this document'}: list request/response boundaries, timeout & retry policies, conflict rules, and observable error states.`,
+    }),
+  },
+  {
+    id: 'ctx_data_privacy',
+    signal:
+      /\b(rekam\s*medis|pasien|nik|ktp|pii|privasi|privacy|gdpr|uu\s*pdp|audit\s*log|enkripsi|sensitif|keuangan|pajak|dokumen\s*hukum|kontrak|bpjs)\b/i,
+    alreadyCovered:
+      /retensi|retention|penghapusan\s*data|data\s*deletion|masking|audit\s*trail|klasifikasi\s*data/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Privasi Data Sensitif, Retensi & Jejak Audit',
+      mode: 'append',
+      reason: 'Dokumen menangani data sensitif namun kebijakan retensi, masking, dan audit log belum lengkap.',
+      prompt: `Tambahkan bab baru Perlindungan Data Sensitif, Retensi & Jejak Audit khusus untuk${subjectTag || ' produk ini'}: klasifikasikan kolom data sensitif, aturan masking/enkripsi akses, periode retensi & penghapusan (tandai yang belum ditetapkan sebagai Keputusan Terbuka), serta aktivitas kritis yang wajib dicatat di log audit.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Data Privacy, Retention & Audit Trail',
+      mode: 'append',
+      reason: 'Document handles sensitive data without explicit retention, masking, or audit log rules.',
+      prompt: `Add a new section covering Sensitive Data Classification, Masking/Encryption Access Rules, Retention & Deletion Policies (marking unestablished periods as Open Decisions), and Mandatory Audit Trail events for${subjectTag || ' this product'}.`,
+    }),
+  },
+  {
+    id: 'ctx_multitenant_isolation',
+    signal:
+      /\b(multi[-\s]?tenant|workspace|organisasi|cabang|outlet|toko|tenant|klien\s*b2b|perusahaan\s*klien|branch)\b/i,
+    alreadyCovered:
+      /isolasi\s*(?:tenant|data\s*cabang)|tenant\s*isolation|kuota\s*(?:workspace|tenant)|cross[-\s]?tenant/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Isolasi Multi-Tenant/Cabang & Batas Kuota',
+      mode: 'append',
+      reason: `Dokumen mendukung banyak workspace/cabang${subjectTag}, namun isolasi data dan batas kuota per tenant belum rinci.`,
+      prompt: `Tambahkan bab baru Isolasi Data Multi-Tenant/Cabang & Kebijakan Kuota khusus untuk${subjectTag || ' platform ini'}: jelaskan pemisahan data antar-cabang/organisasi, aturan akses lintas-cabang untuk peran pusat, pembatasan kuota penggunaan, serta pencegahan kebocoran data lintas-tenant.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Multi-Tenant Isolation & Workspace Quotas',
+      mode: 'append',
+      reason: `Document spans multiple workspaces/branches for${subjectTag || ' this platform'} without isolation or quota rules.`,
+      prompt: `Add a new section defining Multi-Tenant/Branch Data Isolation, Cross-Branch HQ Permissions, Per-Tenant Usage Quotas, and Cross-Tenant Leakage Safeguards tailored to${subjectTag || ' this platform'}.`,
+    }),
+  },
+  {
+    id: 'ctx_mobile_field',
+    signal:
+      /\b(mobile|android|ios|pwa|lapangan|field|kamera|camera|gps|lokasi|geotag|qr\s*code|barcode|scan|memindai)\b/i,
+    alreadyCovered:
+      /izin\s*(?:kamera|gps|lokasi)|camera\s*permission|sinyal\s*lemah|low[-\s]?bandwidth|offline[-\s]?first/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Pengalaman Mobile, Izin Perangkat & Sinyal Lemah',
+      mode: 'append',
+      reason: `Dokumen melibatkan penggunaan mobile/perangkat lapangan${subjectTag} tanpa aturan izin perangkat & kondisi jaringan lemah.`,
+      prompt: `Tambahkan bab baru Kebutuhan Mobile, Izin Perangkat (Kamera/GPS) & Kondisi Sinyal Lemah khusus untuk${subjectTag || ' aplikasi ini'}: uraikan perilaku saat izin kamera/lokasi ditolak, kompresi unggahan di jaringan lambat, penyimpanan sementara saat offline, dan tata letak responsif perangkat kecil.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Mobile UX, Device Permissions & Low-Network Mode',
+      mode: 'append',
+      reason: `Document involves mobile/field usage for${subjectTag || ' this app'} without device permission or weak-network specs.`,
+      prompt: `Add a new section covering Mobile/Field Constraints, Camera/GPS Permission Denial Handling, Low-Bandwidth Upload Behavior, and Local Offline Queueing tailored to${subjectTag || ' this application'}.`,
+    }),
+  },
+  {
+    id: 'ctx_analytics_reporting',
+    signal:
+      /\b(dashboard|laporan|report|analitik|analytics|grafik|chart|ekspor|export|csv|excel|pdf|kpi|metrik|burndown|monitoring)\b/i,
+    alreadyCovered:
+      /definisi\s*rumus|formula\s*perhitungan|freshness|keterlambatan\s*data|batas\s*baris\s*ekspor|export\s*limit/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Spesifikasi Metrik, Sumber Data & Ekspor Laporan',
+      mode: 'append',
+      reason: `Dokumen memuat dashboard/laporan${subjectTag}, namun definisi perhitungan metrik, filter, dan batas ekspor belum rinci.`,
+      prompt: `Tambahkan bab baru Spesifikasi Laporan, Definisi Perhitungan Metrik & Aturan Ekspor khusus untuk${subjectTag || ' produk ini'}: jelaskan sumber data dan rumus tiap indikator utama, filter waktu/peran yang diizinkan, kesegaran data (real-time vs periodik), serta batas ukuran dan hak akses ekspor file.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Metric Definitions, Data Freshness & Exports',
+      mode: 'append',
+      reason: `Document mentions dashboards/reports for${subjectTag || ' this product'} without formula, freshness, or export rules.`,
+      prompt: `Add a new section defining Dashboard Metric Formulas, Source-of-Truth Data Freshness, Role-Scoped Filters, and Export Format/Size Limits tailored to${subjectTag || ' this product'}.`,
+    }),
+  },
+  {
+    id: 'ctx_onboarding_migration',
+    signal:
+      /\b(migrasi|migration|legacy|impor|import|onboarding|excel|spreadsheet|manual|kertas|perpindahan|rollout)\b/i,
+    alreadyCovered:
+      /rencana\s*migrasi|migration\s*plan|rollback\s*plan|cutover|uji\s*coba\s*migrasi|dry[-\s]?run/i,
+    buildId: (_s, subjectTag) => ({
+      label: '+ Rencana Migrasi Data, Onboarding & Rollout',
+      mode: 'append',
+      reason: `Dokumen menyebut transisi dari sistem/cara lama${subjectTag}, namun strategi migrasi data dan rollout bertahap belum rinci.`,
+      prompt: `Tambahkan bab baru Strategi Migrasi Data, Onboarding Pengguna & Rencana Rollout Bertahap khusus untuk${subjectTag || ' inisiatif ini'}: uraikan validasi dan pembersihan data lama, alur onboarding hari pertama, tahapan pilot ke produksi, serta kriteria dan prosedur rollback bila terjadi kendala.`,
+    }),
+    buildEn: (_s, subjectTag) => ({
+      label: '+ Data Migration, Onboarding & Staged Rollout',
+      mode: 'append',
+      reason: `Document mentions transitioning from legacy/manual processes for${subjectTag || ' this product'} without migration or rollout plans.`,
+      prompt: `Add a new section covering Legacy Data Migration & Validation, First-Time User Onboarding, Phased Rollout Criteria, and Rollback Triggers tailored to${subjectTag || ' this initiative'}.`,
+    }),
+  },
+];
+
+/**
+ * Generates instant, zero-API-cost Co-Pilot action chips tailored to the active document's
+ * actual headings, section depth, detected roles, broad domain signals, gaps, and language (ID/EN).
+ */
+export function buildLocalContextualRefineActions(params: {
+  title: string;
+  content: string;
+  summary?: string;
+}): RefineQuickAction[] {
+  const content = (params.content || '').trim();
+  if (!content || content.length < 40) return [];
+
+  const lang = detectPrdLanguage(content || params.title);
+  const sections = extractDocumentH2Sections(content);
+  const roles = extractDocumentRoles(content);
+  const rolesHint = roles.length > 0 ? roles.join(', ') : '';
+  const subject = extractShortProductSubject(params.title, content);
+  const subjectTag = subject ? ` ${subject}` : '';
+  const corpus = `${params.title}\n${params.summary || ''}\n${content}`.toLowerCase();
+
+  const findSection = (pattern: RegExp) =>
+    sections.find((s) => pattern.test(s.lower));
+
+  const workflowSec = findSection(
+    /alur|workflow|user\s*stor|kebutuhan|requirement|fitur|feature/,
+  );
+  const techOrArchSec = findSection(
+    /arsitektur|tech\s*stack|antarmuka|interface|integrasi|api|data/,
+  );
+  const qaSec = findSection(
+    /qa|uji|test|kriteria\s*penerimaan|acceptance|verifikasi/,
+  );
+  const deliverySec = findSection(
+    /pengiriman|delivery|rencana\s*kerja|roadmap|dependensi|ketergantungan|milestone/,
+  );
+  const riskOrDecisionSec = findSection(
+    /risiko|risk|keputusan\s*terbuka|open\s*decision|asumsi|assumption/,
+  );
+  const nfrSec = findSection(
+    /non[-\s]?fungsional|nfr|keamanan|security|performa|performance|operasional/,
+  );
+
+  // Detect the thinnest non-intro section lacking failure/edge-case coverage so ANY document topic gets targeted sharpening
+  const shallowSection = sections
+    .filter(
+      (s) =>
+        !/ringkasan|summary|latar\s*belakang|background|mengapa|why\s*this|ruang\s*lingkup|scope|keputusan|decision|asumsi|assumption/i.test(
+          s.lower,
+        ) &&
+        s.number !== workflowSec?.number,
+    )
+    .sort((a, b) => {
+      const aScore = a.charCount + (a.hasFailureHandling ? 450 : 0);
+      const bScore = b.charCount + (b.hasFailureHandling ? 450 : 0);
+      return aScore - bScore;
+    })[0];
+
+  const actions: RefineQuickAction[] = [];
+  const pushUnique = (action: RefineQuickAction) => {
+    if (actions.length >= 6) return;
+    if (actions.some((a) => a.id === action.id)) return;
+    actions.push(action);
+  };
+
+  // 1. Add up to 2 highest-signal domain-specific missing sections from the 12-domain detector catalog
+  let domainCount = 0;
+  for (const rule of CONTEXTUAL_DOMAIN_RULES) {
+    if (domainCount >= 2) break;
+    if (rule.signal.test(corpus) && !rule.alreadyCovered.test(corpus)) {
+      const built =
+        lang === 'en'
+          ? rule.buildEn(subject, subjectTag, rolesHint)
+          : rule.buildId(subject, subjectTag, rolesHint);
+      pushUnique({ id: rule.id, ...built });
+      domainCount += 1;
+    }
+  }
+
+  if (lang === 'en') {
+    // 2. Targeted sharpening of real existing sections in THIS document
+    if (workflowSec) {
+      pushUnique({
+        id: 'ctx_sharpen_workflow',
+        label: `Sharpen Sec ${workflowSec.number}: Edge Cases & Failures`,
+        mode: 'correct',
+        reason: `Deepen Section ${workflowSec.number} (${workflowSec.title}) with validation & failure paths.`,
+        prompt: `Revise ONLY Section ${workflowSec.number} (${workflowSec.title}) to sharpen exception handling, input validation boundaries, role/state restrictions, and concrete failure recovery paths for every core workflow step without rewriting other sections.`,
+      });
+    }
+
+    if (shallowSection && (!shallowSection.hasFailureHandling || shallowSection.charCount < 450)) {
+      pushUnique({
+        id: `ctx_sharpen_shallow_${shallowSection.number}`,
+        label: `Sharpen Sec ${shallowSection.number}: ${shortenHeadingTitle(shallowSection.title, 22)}`,
+        mode: 'correct',
+        reason: `Section ${shallowSection.number} (${shallowSection.title}) is still brief or lacks concrete rules/edge cases.`,
+        prompt: `Revise ONLY Section ${shallowSection.number} (${shallowSection.title}) to deepen concrete operational details, boundary rules, exceptions, and observable criteria directly tied to${subjectTag || ' this product'} without changing any other sections.`,
+      });
+    }
+
+    // 3. Fill genuine structural gaps (skipping sections that already exist)
+    if (!qaSec) {
+      pushUnique({
+        id: 'ctx_missing_qa',
+        label: '+ Risk-Based QA Test Cases & Release Gate',
+        mode: 'append',
+        reason: 'Document does not yet have a dedicated QA test case & release gate section.',
+        prompt: `Add a new Risk-Based QA Strategy, Test Cases (TC-01+), and Release Gate section grounded directly in the requirements of${subjectTag || ' this document'}, covering happy paths, critical failure scenarios, required evidence, and release criteria.`,
+      });
+    } else if (actions.length < 5) {
+      pushUnique({
+        id: 'ctx_sharpen_qa',
+        label: `Sharpen Sec ${qaSec.number}: Negative Test Cases`,
+        mode: 'correct',
+        reason: `Expand Section ${qaSec.number} (${qaSec.title}) with concrete negative & boundary test cases.`,
+        prompt: `Revise ONLY Section ${qaSec.number} (${qaSec.title}) by adding concrete negative, boundary, and role-restriction test cases (TC-01+) with explicit test data and observable expected results grounded in this document.`,
+      });
+    }
+
+    if (!deliverySec) {
+      pushUnique({
+        id: 'ctx_missing_delivery',
+        label: '+ Delivery Tasks & Blocking Dependencies',
+        mode: 'append',
+        reason: 'Document does not yet break work into verifiable delivery tasks.',
+        prompt: `Add a new Delivery Plan & Dependencies section decomposing${subjectTag || ' this product'} into independently verifiable outcome tasks (T-01+), real blocking dependencies only, parallel tracks, and verifiable completion evidence.`,
+      });
+    }
+
+    if (!riskOrDecisionSec) {
+      pushUnique({
+        id: 'ctx_missing_risks',
+        label: '+ Risks, Assumptions & Open Decisions',
+        mode: 'append',
+        reason: 'Explicit risks, labeled assumptions, and open decisions are still missing.',
+        prompt: `Add a new Risks, Assumptions & Open Decisions section tailored to${subjectTag || ' this document'}: include prioritized risks (trigger, mitigation, owner), unresolved decisions (owner, impact, recommendation), and labeled assumptions with impact_if_false.`,
+      });
+    }
+
+    if (!techOrArchSec && !nfrSec) {
+      pushUnique({
+        id: 'ctx_missing_tech',
+        label: '+ Tech Stack, Data Model & NFRs',
+        mode: 'append',
+        reason: 'Technical stack, data entities, and non-functional constraints are not yet specified.',
+        prompt: `Add a new Tech Stack, Core Data Entities & Non-Functional Constraints section for${subjectTag || ' this product'}, separating confirmed stack facts from recommendations and flagging unagreed thresholds as open decisions.`,
+      });
+    } else if (techOrArchSec && actions.length < 5) {
+      pushUnique({
+        id: 'ctx_sharpen_tech',
+        label: `Sharpen Sec ${techOrArchSec.number}: Data & API Boundaries`,
+        mode: 'correct',
+        reason: `Tighten Section ${techOrArchSec.number} (${techOrArchSec.title}) with ownership and constraints.`,
+        prompt: `Revise ONLY Section ${techOrArchSec.number} (${techOrArchSec.title}) to clarify system/API ownership, data sensitivity boundaries, and confirmed vs recommended Tech Stack choices without altering other sections.`,
+      });
+    }
+
+    if (actions.length < 5) {
+      pushUnique({
+        id: 'ctx_ops_observability',
+        label: '+ Operations, Monitoring & Incident Recovery',
+        mode: 'append',
+        reason: 'Operational readiness, logging, alerting, and support runbooks are not yet covered.',
+        prompt: `Add a new Operational Readiness, Monitoring & Incident Recovery section for${subjectTag || ' this product'}: define key health indicators, critical failure alerts, user-facing fallback states, and support escalation steps.`,
+      });
+    }
+
+    return actions.slice(0, 5);
+  }
+
+  // Bahasa Indonesia: 2. Targeted sharpening of real existing sections
+  if (workflowSec) {
+    pushUnique({
+      id: 'ctx_sharpen_workflow',
+      label: `Pertajam Bab ${workflowSec.number}: Skenario Gagal & Validasi`,
+      mode: 'correct',
+      reason: `Perdalam Bab ${workflowSec.number} (${workflowSec.title}) dengan aturan pengecualian dan validasi.`,
+      prompt: `Perbaiki HANYA Bab ${workflowSec.number} (${workflowSec.title}) dengan menambahkan aturan validasi input, batasan izin antar-peran, kasus tepi (edge cases), dan perilaku pemulihan saat proses gagal pada tiap tahapan utamanya tanpa mengubah bab lain.`,
+    });
+  }
+
+  if (shallowSection && (!shallowSection.hasFailureHandling || shallowSection.charCount < 450)) {
+    pushUnique({
+      id: `ctx_sharpen_shallow_${shallowSection.number}`,
+      label: `Pertajam Bab ${shallowSection.number}: ${shortenHeadingTitle(shallowSection.title, 22)}`,
+      mode: 'correct',
+      reason: `Bab ${shallowSection.number} (${shallowSection.title}) masih ringkas atau belum memuat aturan batas & skenario gagal.`,
+      prompt: `Perbaiki HANYA Bab ${shallowSection.number} (${shallowSection.title}) dengan memperdalam detail operasional, aturan batas, skenario gagal/pengecualian, serta kriteria teramati yang spesifik untuk${subjectTag || ' produk ini'} tanpa mengubah bab lain.`,
+    });
+  }
+
+  // 3. Fill genuine structural gaps (skipping sections already covered)
+  if (!qaSec) {
+    pushUnique({
+      id: 'ctx_missing_qa',
+      label: '+ Kasus Uji QA Berbasis Risiko & Gerbang Rilis',
+      mode: 'append',
+      reason: 'Dokumen belum memiliki bab khusus Kasus Uji QA & Gerbang Rilis.',
+      prompt: `Tambahkan bab baru Strategi QA, Kasus Uji (TC-01 dst.) & Gerbang Rilis yang langsung merujuk kebutuhan di dokumen${subjectTag}: sertakan tabel kasus uji alur normal dan alur gagal, data uji, hasil teramati, bukti wajib, serta kriteria lolos rilis.`,
+    });
+  } else if (actions.length < 5) {
+    pushUnique({
+      id: 'ctx_sharpen_qa',
+      label: `Pertajam Bab ${qaSec.number}: Kasus Uji Negatif & Bukti`,
+      mode: 'correct',
+      reason: `Lengkapi Bab ${qaSec.number} (${qaSec.title}) dengan skenario uji negatif dan kriteria bukti.`,
+      prompt: `Perbaiki HANYA Bab ${qaSec.number} (${qaSec.title}) dengan menambahkan skenario uji negatif, batas peran/status, data uji konkret, dan bukti verifikasi teramati yang wajib dikumpulkan sebelum rilis tanpa mengubah bab lain.`,
+    });
+  }
+
+  if (!deliverySec) {
+    pushUnique({
+      id: 'ctx_missing_delivery',
+      label: '+ Rencana Pengiriman & Ketergantungan Tugas',
+      mode: 'append',
+      reason: 'Dokumen belum memiliki rincian tugas delivery berorientasi hasil dan dependensinya.',
+      prompt: `Tambahkan bab baru Rencana Pengiriman & Ketergantungan khusus untuk${subjectTag || ' produk ini'}: pecah implementasi menjadi tugas berorientasi hasil ber-ID T-01 dst. yang dapat diverifikasi mandiri, ketergantungan penghalang nyata saja, urutan jalur kritis, dan bukti selesai tiap tugas.`,
+    });
+  }
+
+  if (!riskOrDecisionSec) {
+    pushUnique({
+      id: 'ctx_missing_risks',
+      label: '+ Risiko Teknis, Asumsi & Keputusan Terbuka',
+      mode: 'append',
+      reason: 'Daftar risiko terprioritas, asumsi berlabel, dan keputusan terbuka belum tercatat.',
+      prompt: `Tambahkan bab baru Risiko, Asumsi & Keputusan Terbuka yang spesifik untuk${subjectTag || ' dokumen ini'}: susun tabel risiko (Risiko, Pemicu, Mitigasi, Pemilik), tabel Keputusan Terbuka (Keputusan, Pemilik, Alasan Penting, Rekomendasi), serta tabel Asumsi beserta dampak jika keliru.`,
+    });
+  }
+
+  if (!techOrArchSec && !nfrSec) {
+    pushUnique({
+      id: 'ctx_missing_tech',
+      label: '+ Pemetaan Tech Stack, Model Data & NFR',
+      mode: 'append',
+      reason: 'Tech Stack, entitas data, dan kebutuhan non-fungsional belum dirinci.',
+      prompt: `Tambahkan bab baru Pemetaan Tech Stack, Entitas Data Utama & Kebutuhan Non-Fungsional untuk${subjectTag || ' produk ini'}, membedakan tegas stack fakta vs rekomendasi dan menandai ambang performa/keamanan yang belum disepakati sebagai Keputusan Terbuka.`,
+    });
+  } else if (techOrArchSec && actions.length < 5) {
+    pushUnique({
+      id: 'ctx_sharpen_tech',
+      label: `Pertajam Bab ${techOrArchSec.number}: Tech Stack & Batas Data`,
+      mode: 'correct',
+      reason: `Perjelas Bab ${techOrArchSec.number} (${techOrArchSec.title}) dengan batas data & kepemilikan komponen.`,
+      prompt: `Perbaiki HANYA Bab ${techOrArchSec.number} (${techOrArchSec.title}) untuk memperjelas pemisahan Tech Stack yang sudah ditetapkan vs rekomendasi, kepemilikan antarmuka/API, serta aturan sensitivitas data tanpa mengubah bab lain.`,
+    });
+  }
+
+  if (actions.length < 5) {
+    pushUnique({
+      id: 'ctx_ops_observability',
+      label: '+ Kesiapan Operasional, Monitoring & Pemulihan',
+      mode: 'append',
+      reason: 'Pemantauan operasional, logging, alerting, dan dukungan insiden belum dibahas.',
+      prompt: `Tambahkan bab baru Kesiapan Operasional, Pemantauan (Monitoring) & Penanganan Insiden khusus untuk${subjectTag || ' produk ini'}: tentukan indikator kesehatan sistem, kondisi peringatan kritis, respons fallback saat layanan terganggu, dan alur eskalasi dukungan.`,
+    });
+  }
+
+  if (actions.length < 5) {
+    pushUnique({
+      id: 'ctx_quality_review',
+      label: '+ Tinjauan Celah Spesifikasi & Langkah Berikutnya',
+      mode: 'append',
+      reason: 'Evaluasi kelengkapan dokumen saat ini untuk menemukan celah sebelum masuk pengembangan.',
+      prompt: `Tambahkan bab baru Tinjauan Kualitas & Celah Spesifikasi untuk dokumen${subjectTag}: rangkum Penilaian Saat Ini (pisahkan fakta dari penilaian), Cacat Penghambat, Rekomendasi prioritas, Kelebihan Utama, dan satu Tindakan Berikutnya yang paling mendesak.`,
+    });
+  }
+
+  return actions.slice(0, 5);
+}
+
+/**
+ * Builds an on-demand AI prompt that inspects the active PRD document across broad
+ * product, business, UX, data, technical, security, operations, rollout, and QA dimensions,
+ * returning 5 tailored Co-Pilot action chips (mix of `append` and `correct`) in strict JSON.
+ */
+export function buildCopilotSuggestionPrompts(params: {
+  title: string;
+  content: string;
+  summary?: string;
+  excludeLabels?: string[];
+  count?: number;
+}): {
+  systemPrompt: string;
+  userPrompt: string;
+} {
+  const count = Math.max(3, Math.min(6, params.count ?? 5));
+  const lang = detectPrdLanguage(params.content || params.title);
+  const sections = extractDocumentH2Sections(params.content);
+  const headingOutline =
+    sections.length > 0
+      ? sections
+          .map((s) => {
+            const depthNote =
+              lang === 'en'
+                ? `${s.charCount < 350 ? 'brief, ' : ''}~${s.charCount} chars${s.hasFailureHandling ? '' : ', no failure/edge cases yet'}`
+                : `${s.charCount < 350 ? 'ringkas, ' : ''}~${s.charCount} karakter${s.hasFailureHandling ? '' : ', belum ada skenario gagal'}`;
+            return `## ${s.number}. ${s.title} (${depthNote})`;
+          })
+          .join('\n')
+      : lang === 'en'
+        ? '(No numbered sections yet)'
+        : '(Belum ada bab bernomor)';
+
+  const compressedDoc = compressPrdContextLongLLMLingua({
+    currentContent: params.content,
+    instruction:
+      'Analyze product domain, user roles, business rules, UX edge cases, data/API contracts, security/compliance, rollout/operations, QA gaps, and thin existing sections to propose the highest-impact next refinements',
+    mode: 'append',
+    targetTokenBudget: 1600,
+  }).compressedPrompt;
+
+  const excludeList = (params.excludeLabels ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(-15);
+
+  if (lang === 'en') {
+    const excludeBlock =
+      excludeList.length > 0
+        ? `\nNEVER repeat or closely reword any of these previous suggestions — explore completely different product, UX, technical, operational, or business dimensions instead: ${excludeList.join(' | ')}.`
+        : '';
+
+    const systemPrompt = `You are a Principal Product, UX, Architecture & Delivery Co-Pilot analyzing a specific PRD/BRD document.
+Return ONLY a valid JSON array of exactly ${count} diverse, high-impact quick-action suggestions (zero markdown prose before or after).
+Think BROADLY across whatever dimensions genuinely matter most for THIS document — do NOT limit yourself to a fixed checklist:
+- Domain & Business Logic (pricing/quotas, approval flows, booking/stock/payment rules, SLAs, policy exceptions)
+- UX & User Journey (onboarding, empty/error/loading states, notifications/reminders, mobile/offline/accessibility edge cases)
+- Data, Architecture & Integrations (core entity model, API/webhook contracts, sync conflicts, multi-tenant isolation, legacy migration)
+- Security, Privacy & Operations (RBAC matrix, sensitive data retention, audit trail, monitoring/alerting, phased rollout & rollback)
+- Quality & Delivery (sharpening thin/ambiguous existing sections, negative/boundary test cases, outcome tasks, open decisions)
+
+Mix "append" (high-value missing angles tailored to this product) and "correct" (sharpening specific existing numbered sections from the outline, especially brief ones or those missing failure handling).
+Every suggestion MUST reference concrete actors, features, domain realities, or exact section numbers from THIS document — NEVER generic template labels.
+Each JSON object must have exact keys:
+- "label": concise button text (max 50 chars). Start with "+ " when mode is "append", or "Sharpen Sec <N>: " when mode is "correct".
+- "mode": strictly "append" or "correct".
+- "prompt": concrete 1-2 sentence AI instruction naming specific actors, flows, rules, or exact section number ("Section N") from this document.
+- "reason": 1 short sentence explaining why this angle matters for this specific document.`;
+
+    const userPrompt = `Document Title: ${params.title || 'Untitled PRD'}
+${params.summary?.trim() ? `Original Prompt / Summary: ${params.summary.trim()}\n` : ''}Existing Section Outline & Depth:
+${headingOutline}
+
+Document Context:
+---
+${compressedDoc}
+---${excludeBlock}
+
+Return ONLY the JSON array of ${count} diverse, document-specific Co-Pilot actions:`;
+
+    return { systemPrompt, userPrompt };
+  }
+
+  const excludeBlock =
+    excludeList.length > 0
+      ? `\nDILARANG mengulang atau memparafrasekan saran yang sudah pernah muncul berikut — eksplorasi sudut pandang bisnis, UX, data, teknis, operasional, atau keamanan yang BERBEDA: ${excludeList.join(' | ')}.`
+      : '';
+
+  const systemPrompt = `Kamu adalah Co-Pilot Product, UX, Arsitektur & Delivery yang menganalisis isi dokumen PRD/BRD spesifik di bawah ini.
+Keluarkan HANYA JSON array valid berisi tepat ${count} saran aksi cepat yang beragam, tajam, dan bernilai tinggi (tanpa teks pengantar atau penutup di luar JSON) dalam 100% Bahasa Indonesia baku.
+Berpikirlah SECARA LUAS melintasi semua dimensi yang paling relevan untuk kebutuhan nyata dokumen ini — JANGAN terpaku pada daftar bab template tertentu saja:
+- Logika Bisnis & Domain Produk (aturan pengecualian bisnis, alur persetujuan/eskalasi, kebijakan pembatalan/komisi/kuota, SLA, transaksi/stok/jadwal sesuai industri produknya)
+- Pengalaman Pengguna (UX) & Alur Nyata (onboarding pengguna baru, empty/error/loading states, strategi notifikasi/pengingat, perilaku mobile/sinyal lemah/aksesibilitas)
+- Data, Arsitektur & Integrasi (model entitas & relasi data, kontrak API/webhook pihak ketiga, resolusi konflik/idempotensi, isolasi multi-tenant, migrasi data lama)
+- Keamanan, Privasi & Operasional (matriks izin peran RBAC, klasifikasi/retensi data sensitif, jejak audit, monitoring/alerting insiden, rencana rollout bertahap & rollback)
+- Kualitas & Pengiriman (menajamkan bab yang masih ringkas/ambigu, kasus uji negatif/batas, pemecahan tugas delivery & keputusan terbuka)
+
+Kombinasikan mode "append" (menambah sudut/bab penting yang benar-benar belum ada) dan mode "correct" (mempertajam bab bernomor spesifik dari daftar bab, terutama yang masih ringkas atau belum punya skenario gagal).
+Setiap saran WAJIB menyebut nama produk, peran pengguna, fitur, aturan domain, atau nomor bab spesifik ("Bab N") dari dokumen ini — DILARANG menghasilkan label template umum.
+Setiap objek JSON wajib memiliki field persis berikut:
+- "label": teks tombol ringkas (maksimal 50 karakter). Awali "+ " jika mode "append", atau "Pertajam Bab <N>: " jika mode "correct".
+- "mode": wajib "append" atau "correct".
+- "prompt": instruksi AI 1-2 kalimat yang konkret, menyebut aktor/fitur/domain atau nomor bab spesifik ("Bab N") dari dokumen ini.
+- "reason": 1 kalimat singkat alasan kenapa sudut pandang ini penting untuk melengkapi celah dokumen ini.`;
+
+  const userPrompt = `Judul Dokumen: ${params.title || 'Dokumen PRD'}
+${params.summary?.trim() ? `Ringkasan / Prompt Awal: ${params.summary.trim()}\n` : ''}Daftar Bab & Kedalaman Saat Ini:
+${headingOutline}
+
+Konteks Isi Dokumen:
+---
+${compressedDoc}
+---${excludeBlock}
+
+Keluarkan HANYA JSON array berisi ${count} saran aksi Co-Pilot yang luas, beragam, dan spesifik untuk dokumen ini:`;
+
+  return { systemPrompt, userPrompt };
+}
+
+export function parseCopilotRefineSuggestions(
+  rawText: string,
+  excludeLabels: string[] = [],
+): RefineQuickAction[] {
+  if (!rawText.trim()) return [];
+
+  let cleaned = rawText.trim();
+  const fencedMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fencedMatch?.[1]) {
+    cleaned = fencedMatch[1].trim();
+  }
+
+  const tryParse = (candidate: string): unknown => {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      return null;
+    }
+  };
+
+  let parsed = tryParse(cleaned);
+  if (!parsed) {
+    const startIdx = cleaned.indexOf('[');
+    const endIdx = cleaned.lastIndexOf(']');
+    if (startIdx !== -1 && endIdx > startIdx) {
+      parsed = tryParse(cleaned.slice(startIdx, endIdx + 1));
+    }
+  }
+
+  const rawItems: unknown[] = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object'
+      ? Array.isArray((parsed as { suggestions?: unknown[] }).suggestions)
+        ? (parsed as { suggestions: unknown[] }).suggestions
+        : Array.isArray((parsed as { actions?: unknown[] }).actions)
+          ? (parsed as { actions: unknown[] }).actions
+          : []
+      : [];
+
+  const seenLabels: string[] = [];
+  const results: RefineQuickAction[] = [];
+
+  for (let i = 0; i < rawItems.length; i++) {
+    const item = rawItems[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+
+    const rawLabel = typeof obj.label === 'string' ? obj.label.trim() : '';
+    const rawPrompt = typeof obj.prompt === 'string' ? obj.prompt.trim() : '';
+    if (!rawLabel || rawPrompt.length < 15) continue;
+
+    const rawMode =
+      typeof obj.mode === 'string' ? obj.mode.trim().toLowerCase() : 'append';
+    const mode: RefineMode =
+      rawMode === 'correct'
+        ? 'correct'
+        : rawMode === 'rewrite'
+          ? 'rewrite'
+          : 'append';
+
+    let label = rawLabel.replace(/\s+/g, ' ').slice(0, 64).trim();
+    if (mode === 'append' && !label.startsWith('+')) {
+      label = `+ ${label}`;
+    }
+
+    if (isNearDuplicateTitle(label, seenLabels)) continue;
+    seenLabels.push(label);
+
+    const reason =
+      typeof obj.reason === 'string' && obj.reason.trim()
+        ? obj.reason.trim()
+        : undefined;
+
+    results.push({
+      id: `ai-copilot-${i + 1}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`,
+      label,
+      mode,
+      prompt: rawPrompt,
+      reason,
+    });
+  }
+
+  const freshOnly = results.filter(
+    (item) => !isNearDuplicateTitle(item.label, excludeLabels),
+  );
+  return (freshOnly.length > 0 ? freshOnly : results).slice(0, 6);
+}
 
 export const WIZARD_PLATFORM_OPTIONS = [
   'Web App',

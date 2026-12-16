@@ -388,6 +388,63 @@ export function saveCloudSyncLedger(ledger: CloudSyncLedger): void {
   }
 }
 
+export function createDefaultAiSettings(): AiSettings {
+  return {
+    ...DEFAULT_AI_SETTINGS,
+    selectedModels: { ...DEFAULT_AI_SETTINGS.selectedModels },
+    apiKeys: { ...DEFAULT_AI_SETTINGS.apiKeys },
+    autoVerified: null,
+  };
+}
+
+export function createDefaultCloudSyncSettings(): CloudSyncSettings {
+  return { ...DEFAULT_CLOUD_SYNC_SETTINGS };
+}
+
+export function createEmptyCloudSyncLedger(): CloudSyncLedger {
+  return {
+    boundWorkspaceSignature: null,
+    syncedMapByWorkspace: {},
+    pendingDeletesByWorkspace: {},
+  };
+}
+
+export interface DefaultDeviceWorkspaceState {
+  documents: PrdDocument[];
+  activeDocId: string;
+  aiSettings: AiSettings;
+  cachedModels: Partial<Record<AiProviderId, AiModelOption[]>>;
+  cloudSettings: CloudSyncSettings;
+  cloudLedger: CloudSyncLedger;
+}
+
+/**
+ * Clears all browser-persisted documents, Cloud DB settings/ledger, and AI/API key settings
+ * so the device returns to the clean default state of a brand-new access (keeping only UI theme).
+ */
+export function resetDeviceStorageToDefaults(): DefaultDeviceWorkspaceState {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.DOCUMENTS);
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_DOC_ID);
+    localStorage.removeItem(STORAGE_KEYS.AI_SETTINGS);
+    localStorage.removeItem(STORAGE_KEYS.CACHED_MODELS);
+    localStorage.removeItem(STORAGE_KEYS.CLOUD_SYNC_SETTINGS);
+    localStorage.removeItem(STORAGE_KEYS.CLOUD_SYNC_LEDGER);
+  } catch {
+    // Ignore storage errors (e.g. private browsing / restricted storage)
+  }
+
+  const starter = createStarterPrdDocument();
+  return {
+    documents: [starter],
+    activeDocId: starter.id,
+    aiSettings: createDefaultAiSettings(),
+    cachedModels: {},
+    cloudSettings: createDefaultCloudSyncSettings(),
+    cloudLedger: createEmptyCloudSyncLedger(),
+  };
+}
+
 export function isUnmodifiedStarterDocument(doc: PrdDocument): boolean {
   if (doc.id !== 'starter-prd-demo') return false;
   if (Array.isArray(doc.history) && doc.history.length > 0) return false;

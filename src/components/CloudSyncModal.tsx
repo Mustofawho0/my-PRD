@@ -88,7 +88,8 @@ export function CloudSyncModal({
   const viteSupabaseDefaults = getViteEnvSupabaseDefaults();
   const hasServerOrViteDb =
     serverStatus.configuredOnServer ||
-    Boolean(viteSupabaseDefaults.url && viteSupabaseDefaults.anonKey);
+    (!serverStatus.requiresAppAccess &&
+      Boolean(viteSupabaseDefaults.url && viteSupabaseDefaults.anonKey));
   const draftConfigured = isCloudSyncConfigured(draft, serverStatus);
 
   const handleCopySql = async () => {

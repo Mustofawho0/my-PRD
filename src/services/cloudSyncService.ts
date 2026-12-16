@@ -16,7 +16,41 @@ import {
   supabaseKey as envSupabaseKey,
   supabaseUrl as envSupabaseUrl,
 } from '../utils/supabase';
-import { withAppAccessHeaders } from './appAccess';
+import { isAppAccessRejected, withAppAccessHeaders } from './appAccess';
+
+export class AppAccessRejectedError extends Error {
+  readonly code = 'APP_ACCESS_REQUIRED';
+
+  constructor(
+    message = 'Kode akses aplikasi belum dimasukkan atau tidak sesuai.',
+  ) {
+    super(message);
+    this.name = 'AppAccessRejectedError';
+  }
+}
+
+async function parseCloudErrorResponse(
+  res: Response,
+  fallbackMessage: string,
+): Promise<Error> {
+  const errPayload = (await res.json().catch(() => ({}))) as {
+    error?: string | { code?: string; message?: string };
+  };
+  const extractedMessage =
+    typeof errPayload.error === 'string'
+      ? errPayload.error
+      : typeof errPayload.error?.message === 'string'
+        ? errPayload.error.message
+        : '';
+
+  if (isAppAccessRejected(res)) {
+    return new AppAccessRejectedError(
+      extractedMessage ||
+        'Kode akses aplikasi belum dimasukkan atau tidak sesuai.',
+    );
+  }
+  return new Error(extractedMessage || fallbackMessage);
+}
 
 export const SUPABASE_SCHEMA_SQL = `-- PRD Studio AI — Skema Tabel Supabase (PostgreSQL Cloud Gratis)
 -- Jalankan skrip ini 1 kali di menu "SQL Editor" dashboard Supabase Anda.
@@ -300,12 +334,9 @@ export async function fetchCloudDocuments(
   });
 
   if (!res.ok) {
-    const errPayload = (await res.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    throw new Error(
-      errPayload.error ||
-        `Gagal memuat dokumen dari Cloud Database (HTTP ${res.status}).`,
+    throw await parseCloudErrorResponse(
+      res,
+      `Gagal memuat dokumen dari Cloud Database (HTTP ${res.status}).`,
     );
   }
   const data = (await res.json()) as {
@@ -373,12 +404,9 @@ export async function pushCloudDocuments(
   });
 
   if (!res.ok) {
-    const errPayload = (await res.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    throw new Error(
-      errPayload.error ||
-        `Gagal menyimpan dokumen ke Cloud Database (HTTP ${res.status}).`,
+    throw await parseCloudErrorResponse(
+      res,
+      `Gagal menyimpan dokumen ke Cloud Database (HTTP ${res.status}).`,
     );
   }
   const data = (await res.json()) as { syncedAt?: string };
@@ -429,12 +457,9 @@ export async function deleteCloudDocument(
   );
 
   if (!res.ok) {
-    const errPayload = (await res.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    throw new Error(
-      errPayload.error ||
-        `Gagal menghapus dokumen dari Cloud Database (HTTP ${res.status}).`,
+    throw await parseCloudErrorResponse(
+      res,
+      `Gagal menghapus dokumen dari Cloud Database (HTTP ${res.status}).`,
     );
   }
   const data = (await res.json()) as { syncedAt?: string };
