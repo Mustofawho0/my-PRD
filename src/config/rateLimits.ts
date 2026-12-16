@@ -35,6 +35,7 @@ const GROQ_RULES: RateLimitRule[] = [
   { pattern: /llama-4-scout/, limits: { rpm: 30, tpm: 30_000 } },
   { pattern: /llama-3\.3-70b/, limits: { rpm: 30, tpm: 12_000 } },
   { pattern: /kimi-k2/, limits: { rpm: 60, tpm: 10_000 } },
+  { pattern: /qwen3\.8/, limits: { rpm: 30, tpm: 8_000 } },
   { pattern: /gpt-oss/, limits: { rpm: 30, tpm: 8_000 } },
   { pattern: /qwen3?-32b/, limits: { rpm: 60, tpm: 6_000 } },
 ];

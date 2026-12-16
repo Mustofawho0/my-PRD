@@ -13,6 +13,7 @@ import {
   buildAvailableAiCandidates,
   generateAiCompletionStream,
   hasAnyConfiguredProvider,
+  isProviderConfigured,
   type ServerKeyAvailability,
 } from '../services/aiClient';
 import {
@@ -96,6 +97,8 @@ export function AiGeneratorModal({
   };
 
   const hasApiKey = hasAnyConfiguredProvider(settings, serverAiKeys);
+  const canSuggestWithAi =
+    hasApiKey || isProviderConfigured('groq', settings, serverAiKeys);
 
   const fetchFreshSuggestions = useCallback(async () => {
     const {
@@ -106,7 +109,11 @@ export function AiGeneratorModal({
       onUpdateCachedModels: currOnModelsDiscovered,
     } = latestAiConfigRef.current;
 
-    if (!hasAnyConfiguredProvider(currSettings, currServerKeys)) {
+    const canSuggest =
+      hasAnyConfiguredProvider(currSettings, currServerKeys) ||
+      isProviderConfigured('groq', currSettings, currServerKeys);
+
+    if (!canSuggest) {
       setSuggestions([]);
       setSuggestionsError(null);
       setIsLoadingSuggestions(false);
@@ -140,6 +147,7 @@ export function AiGeneratorModal({
         serverGeminiReady: currServerKeys,
         cachedModels: currCachedModels,
         onModelsDiscovered: currOnModelsDiscovered,
+        taskProfile: 'suggestion',
         systemPrompt,
         userPrompt,
         callbacks: {
@@ -192,7 +200,7 @@ export function AiGeneratorModal({
       return;
     }
 
-    if (hasApiKey) {
+    if (canSuggestWithAi) {
       void fetchFreshSuggestions();
     } else {
       setSuggestions([]);
@@ -203,7 +211,7 @@ export function AiGeneratorModal({
     return () => {
       suggestionAbortRef.current?.abort();
     };
-  }, [isOpen, hasApiKey, fetchFreshSuggestions]);
+  }, [isOpen, canSuggestWithAi, fetchFreshSuggestions]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -362,7 +370,7 @@ export function AiGeneratorModal({
                 />
                 <span>Isi Cepat dari Saran Ide Produk (AI):</span>
               </span>
-              {hasApiKey && (
+              {canSuggestWithAi && (
                 <button
                   type='button'
                   onClick={() => void fetchFreshSuggestions()}
@@ -378,7 +386,7 @@ export function AiGeneratorModal({
               )}
             </div>
 
-            {!hasApiKey ? (
+            {!canSuggestWithAi ? (
               <p className='text-[11px] text-slate-500 dark:text-slate-400'>
                 Aktifkan AI (kode akses server atau API Key) untuk memuat saran
                 ide produk dinamis dari AI.

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   generateAiCompletionStream,
+  isProviderConfigured,
   type ServerKeyAvailability,
 } from '../services/aiClient';
 import {
@@ -126,6 +127,8 @@ export function AiRefineBar({
     ? aiActionsForCurrentDoc
     : localActions;
   const hasDocContent = documentContent.trim().length >= 40;
+  const canSuggestWithAi =
+    hasActiveApiKey || isProviderConfigured('groq', aiSettings, serverAiKeys);
 
   // Clear cached AI suggestions when workspace resets (e.g., APP_ACCESS_CODE revoked)
   useEffect(() => {
@@ -175,7 +178,10 @@ export function AiRefineBar({
       onUpdateCachedModels: currOnModelsDiscovered,
     } = latestRef.current;
 
-    if (!canUseAi || content.trim().length < 40) return;
+    const canSuggest =
+      canUseAi || isProviderConfigured('groq', currSettings, currServerKeys);
+
+    if (!canSuggest || content.trim().length < 40) return;
 
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -207,6 +213,7 @@ export function AiRefineBar({
         serverGeminiReady: currServerKeys,
         cachedModels: currCachedModels,
         onModelsDiscovered: currOnModelsDiscovered,
+        taskProfile: 'suggestion',
         systemPrompt,
         userPrompt,
         callbacks: {
@@ -262,13 +269,13 @@ export function AiRefineBar({
     ) {
       return;
     }
-    if (isGenerating || !hasActiveApiKey || !hasDocContent) return;
+    if (isGenerating || !canSuggestWithAi || !hasDocContent) return;
     lastHandledAutoNonceRef.current = autoSuggestNonce;
     void fetchAiSuggestions(false);
   }, [
     autoSuggestNonce,
     isGenerating,
-    hasActiveApiKey,
+    canSuggestWithAi,
     hasDocContent,
     fetchAiSuggestions,
   ]);
@@ -322,9 +329,9 @@ export function AiRefineBar({
             <button
               type='button'
               onClick={() => void fetchAiSuggestions(isUsingAiSuggestions)}
-              disabled={isGenerating || isLoadingSuggestions || !hasActiveApiKey}
+              disabled={isGenerating || isLoadingSuggestions || !canSuggestWithAi}
               title={
-                !hasActiveApiKey
+                !canSuggestWithAi
                   ? 'Aktifkan API Key AI terlebih dahulu untuk membuat saran AI khusus dokumen ini'
                   : isUsingAiSuggestions
                     ? 'Buat ulang saran Co-Pilot baru berdasarkan isi dokumen terkini'

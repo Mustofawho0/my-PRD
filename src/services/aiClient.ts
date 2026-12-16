@@ -45,6 +45,53 @@ const AUTO_PROVIDER_ORDER: AiProviderId[] = [
 ];
 
 const MAX_AUTO_FAILOVER_CANDIDATES = 6;
+const MAX_GROQ_SUGGESTION_CANDIDATES = 2;
+const SUGGESTION_MAX_OUTPUT_TOKENS = 1400;
+
+export type AiTaskProfile = 'document' | 'suggestion';
+
+function rankGroqQwenSuggestionModel(modelId: string): number {
+  const lower = modelId.toLowerCase();
+  if (/qwen3\.8/.test(lower)) return 0;
+  if (/qwen3/.test(lower)) return 1;
+  if (detectModelFamily(lower) === 'qwen') return 2;
+  return 99;
+}
+
+function resolveGroqQwenSuggestionCandidates(
+  settings: AiSettings,
+  serverGeminiReady: ServerKeyAvailability,
+  cachedModels: Partial<Record<AiProviderId, AiModelOption[]>>,
+): AiCandidate[] {
+  if (!isProviderConfigured('groq', settings, serverGeminiReady)) {
+    return [];
+  }
+
+  const groqPool = mergeModelLists(
+    AI_PROVIDERS.groq.defaultModels,
+    cachedModels.groq ?? [],
+  );
+  const candidateIds = new Set<string>();
+  for (const model of groqPool) {
+    if (detectModelFamily(model.id) === 'qwen') {
+      candidateIds.add(model.id.trim());
+    }
+  }
+  const manualGroqModel = settings.selectedModels.groq?.trim();
+  if (manualGroqModel && detectModelFamily(manualGroqModel) === 'qwen') {
+    candidateIds.add(manualGroqModel);
+  }
+
+  return Array.from(candidateIds)
+    .sort((a, b) => {
+      const rankDiff =
+        rankGroqQwenSuggestionModel(a) - rankGroqQwenSuggestionModel(b);
+      if (rankDiff !== 0) return rankDiff;
+      return b.localeCompare(a);
+    })
+    .slice(0, MAX_GROQ_SUGGESTION_CANDIDATES)
+    .map((modelId) => ({ providerId: 'groq' as const, modelId }));
+}
 
 export function isProviderConfigured(
   providerId: AiProviderId,
@@ -82,10 +129,35 @@ export function buildAvailableAiCandidates(
   options?: {
     serverGeminiReady?: ServerKeyAvailability;
     cachedModels?: Partial<Record<AiProviderId, AiModelOption[]>>;
+    taskProfile?: AiTaskProfile;
   },
 ): AiCandidate[] {
   const serverGeminiReady = options?.serverGeminiReady ?? false;
   const cachedModels = options?.cachedModels ?? {};
+  const taskProfile = options?.taskProfile ?? 'document';
+
+  const withSuggestionFastLane = (baseCandidates: AiCandidate[]): AiCandidate[] => {
+    if (taskProfile !== 'suggestion') {
+      return baseCandidates;
+    }
+    const groqQwenCandidates = resolveGroqQwenSuggestionCandidates(
+      settings,
+      serverGeminiReady,
+      cachedModels,
+    );
+    if (groqQwenCandidates.length === 0) {
+      return baseCandidates;
+    }
+    const merged: AiCandidate[] = [];
+    const seenKeys = new Set<string>();
+    for (const item of [...groqQwenCandidates, ...baseCandidates]) {
+      const key = `${item.providerId}::${item.modelId}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      merged.push(item);
+    }
+    return merged.slice(0, MAX_AUTO_FAILOVER_CANDIDATES);
+  };
 
   // Manual pinned mode
   if (!settings.autoRoute) {
@@ -96,7 +168,7 @@ export function buildAvailableAiCandidates(
         serverGeminiReady,
       )
     ) {
-      return [];
+      return withSuggestionFastLane([]);
     }
     const livePool = mergeModelLists(
       AI_PROVIDERS[settings.activeProvider].defaultModels,
@@ -105,9 +177,11 @@ export function buildAvailableAiCandidates(
     const pinnedModel =
       settings.selectedModels[settings.activeProvider]?.trim();
     const resolvedManual = pinnedModel || livePool[0]?.id || '';
-    return resolvedManual
-      ? [{ providerId: settings.activeProvider, modelId: resolvedManual }]
-      : [];
+    return withSuggestionFastLane(
+      resolvedManual
+        ? [{ providerId: settings.activeProvider, modelId: resolvedManual }]
+        : [],
+    );
   }
 
   // Auto-route mode: pool every live model of every configured provider, then
@@ -161,7 +235,7 @@ export function buildAvailableAiCandidates(
     }
   }
 
-  return ranked.slice(0, MAX_AUTO_FAILOVER_CANDIDATES);
+  return withSuggestionFastLane(ranked.slice(0, MAX_AUTO_FAILOVER_CANDIDATES));
 }
 
 interface CloudFetchOptions {
@@ -323,6 +397,7 @@ async function executeSingleCandidateStream(params: {
   userPrompt: string;
   callbacks: StreamCallbacks;
   serverKeys: ServerKeyAvailability;
+  taskProfile?: AiTaskProfile;
 }): Promise<{
   cleanContent: string;
   reasoningContent: string;
@@ -330,8 +405,15 @@ async function executeSingleCandidateStream(params: {
   providerName: string;
   modelId: string;
 }> {
-  const { candidate, settings, systemPrompt, userPrompt, callbacks, serverKeys } =
-    params;
+  const {
+    candidate,
+    settings,
+    systemPrompt,
+    userPrompt,
+    callbacks,
+    serverKeys,
+    taskProfile = 'document',
+  } = params;
   const providerId = candidate.providerId;
   const providerConfig = AI_PROVIDERS[providerId];
   const apiKey = settings.apiKeys[providerId]?.trim();
@@ -341,10 +423,10 @@ async function executeSingleCandidateStream(params: {
   // the candidate model's free-tier TPM ceiling so low-TPM fallbacks (e.g. Groq 6k-12k TPM,
   // GitHub Models 8k TPM) reserve enough token budget for full PRD output.
   const candidateLimits = estimateRateLimits(providerId, effectiveModelId);
-  const safeMaxInputTokens = Math.max(
-    1600,
-    Math.floor(candidateLimits.tpm * 0.52),
-  );
+  const safeMaxInputTokens =
+    taskProfile === 'suggestion'
+      ? Math.min(2600, Math.max(1200, Math.floor(candidateLimits.tpm * 0.4)))
+      : Math.max(1600, Math.floor(candidateLimits.tpm * 0.52));
   const budgeted = compressPromptPairForBudget({
     systemPrompt,
     userPrompt,
@@ -507,23 +589,49 @@ async function executeSingleCandidateStream(params: {
       headers['X-Title'] = 'PRD Studio AI';
     }
 
-    const response = await cloudFetch({
+    const requestBody: Record<string, unknown> = {
+      model: effectiveModelId,
+      stream: true,
+      temperature: settings.temperature,
+      messages: [
+        { role: 'system', content: effectiveSystemPrompt },
+        { role: 'user', content: effectiveUserPrompt },
+      ],
+    };
+    const shouldDisableGroqReasoning =
+      taskProfile === 'suggestion' &&
+      providerId === 'groq' &&
+      /qwen3/i.test(effectiveModelId);
+    if (taskProfile === 'suggestion') {
+      requestBody.max_tokens = SUGGESTION_MAX_OUTPUT_TOKENS;
+    }
+    if (shouldDisableGroqReasoning) {
+      requestBody.reasoning_effort = 'none';
+    }
+
+    let response = await cloudFetch({
       targetUrl,
       method: 'POST',
       headers,
-      body: {
-        model: effectiveModelId,
-        stream: true,
-        temperature: settings.temperature,
-        messages: [
-          { role: 'system', content: effectiveSystemPrompt },
-          { role: 'user', content: effectiveUserPrompt },
-        ],
-      },
+      body: requestBody,
       useLocalProxy: settings.useLocalProxy,
       signal: callbacks.signal,
       serverKeyProvider: useServerKey ? providerId : undefined,
     });
+
+    if (!response.ok && response.status === 400 && shouldDisableGroqReasoning) {
+      const retryBody = { ...requestBody };
+      delete retryBody.reasoning_effort;
+      response = await cloudFetch({
+        targetUrl,
+        method: 'POST',
+        headers,
+        body: retryBody,
+        useLocalProxy: settings.useLocalProxy,
+        signal: callbacks.signal,
+        serverKeyProvider: useServerKey ? providerId : undefined,
+      });
+    }
 
     if (!response.ok) {
       throw new Error(
@@ -612,6 +720,8 @@ export interface GenerateAiStreamParams {
     providerId: AiProviderId,
     models: AiModelOption[],
   ) => void;
+  /** `'suggestion'` prioritizes fast Groq Qwen (e.g. Qwen 3.8) with reasoning disabled even in manual mode, with automatic fallback. */
+  taskProfile?: AiTaskProfile;
 }
 
 export async function generateAiCompletionStream({
@@ -622,6 +732,7 @@ export async function generateAiCompletionStream({
   serverGeminiReady = false as ServerKeyAvailability,
   cachedModels = {},
   onModelsDiscovered,
+  taskProfile = 'document',
 }: GenerateAiStreamParams): Promise<{
   cleanContent: string;
   reasoningContent: string;
@@ -629,7 +740,11 @@ export async function generateAiCompletionStream({
   providerName: string;
   modelId: string;
 }> {
-  if (!hasAnyConfiguredProvider(settings, serverGeminiReady)) {
+  const hasSuggestionGroq =
+    taskProfile === 'suggestion' &&
+    isProviderConfigured('groq', settings, serverGeminiReady);
+
+  if (!hasSuggestionGroq && !hasAnyConfiguredProvider(settings, serverGeminiReady)) {
     throw new Error(
       'Belum ada AI yang tersedia. Tambahkan minimal 1 API Key gratis (mis. Gemini di .env, OpenRouter, atau Groq) melalui menu Pengaturan AI.',
     );
@@ -643,7 +758,13 @@ export async function generateAiCompletionStream({
     ? AUTO_PROVIDER_ORDER.filter((prov) =>
         isProviderConfigured(prov, settings, serverGeminiReady),
       )
-    : [settings.activeProvider];
+    : isProviderConfigured(settings.activeProvider, settings, serverGeminiReady)
+      ? [settings.activeProvider]
+      : [];
+
+  if (hasSuggestionGroq && !providersToEnsure.includes('groq')) {
+    providersToEnsure.unshift('groq');
+  }
 
   const missingProviders = providersToEnsure.filter(
     (prov) => (workingCache[prov]?.length ?? 0) === 0,
@@ -674,6 +795,7 @@ export async function generateAiCompletionStream({
   const candidates = buildAvailableAiCandidates(settings, {
     serverGeminiReady,
     cachedModels: workingCache,
+    taskProfile,
   });
 
   if (candidates.length === 0) {
@@ -683,6 +805,7 @@ export async function generateAiCompletionStream({
   }
 
   const errors: string[] = [];
+  const allowFailover = settings.autoRoute || taskProfile === 'suggestion';
 
   for (let idx = 0; idx < candidates.length; idx++) {
     const candidate = candidates[idx];
@@ -706,6 +829,7 @@ export async function generateAiCompletionStream({
         userPrompt,
         callbacks,
         serverKeys: serverGeminiReady,
+        taskProfile,
       });
     } catch (err) {
       if (callbacks.signal?.aborted) {
@@ -714,8 +838,8 @@ export async function generateAiCompletionStream({
       const msg = err instanceof Error ? err.message : String(err);
       errors.push(`${providerLabel} (${candidate.modelId}): ${msg}`);
 
-      // If manual mode or last candidate, rethrow
-      if (!settings.autoRoute || idx === candidates.length - 1) {
+      // If failover is disabled or last candidate, rethrow
+      if (!allowFailover || idx === candidates.length - 1) {
         if (errors.length === 1) {
           throw new Error(msg);
         }

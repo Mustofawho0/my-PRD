@@ -1024,3 +1024,189 @@ Pengujian dilakukan pada form pencatatan pH dengan skenario gagal input di luar 
     expect(aiPrompt.systemPrompt).toContain('Pengalaman Pengguna (UX)');
   });
 });
+
+describe('Suggestion Fast-Lane Routing (Groq Qwen 3.8 priority in Manual & Auto modes)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps high-TPM models first for documents while prioritizing Groq Qwen 3.8 for suggestions in both Auto and Manual modes', () => {
+    expect(estimateRateLimits('groq', 'qwen/qwen3.8-27b')).toEqual({
+      rpm: 30,
+      tpm: 8_000,
+    });
+
+    const cachedModels = {
+      gemini: [
+        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', family: 'gemini' as const },
+      ],
+      groq: [
+        { id: 'qwen/qwen3-32b', label: 'Qwen 3 32B', family: 'qwen' as const },
+        { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B', family: 'qwen' as const },
+        { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B', family: 'llama' as const },
+      ],
+    };
+
+    const autoSettings = {
+      ...DEFAULT_AI_SETTINGS,
+      autoRoute: true,
+      apiKeys: {
+        ...DEFAULT_AI_SETTINGS.apiKeys,
+        groq: 'gsk_test_key',
+      },
+    };
+
+    // Document profile: Gemini (250k TPM) ranks ahead of Groq models
+    const docCandidates = buildAvailableAiCandidates(autoSettings, {
+      serverGeminiReady: true,
+      cachedModels,
+      taskProfile: 'document',
+    });
+    expect(docCandidates[0]).toEqual({
+      providerId: 'gemini',
+      modelId: 'gemini-2.5-flash',
+    });
+
+    // Suggestion profile (Auto mode): Groq Qwen 3.8 ranks first, with fallback intact
+    const autoSuggestionCandidates = buildAvailableAiCandidates(autoSettings, {
+      serverGeminiReady: true,
+      cachedModels,
+      taskProfile: 'suggestion',
+    });
+    expect(autoSuggestionCandidates[0]).toEqual({
+      providerId: 'groq',
+      modelId: 'qwen/qwen3.8-27b',
+    });
+    expect(autoSuggestionCandidates[1]).toEqual({
+      providerId: 'groq',
+      modelId: 'qwen/qwen3-32b',
+    });
+    expect(autoSuggestionCandidates[2]).toEqual({
+      providerId: 'gemini',
+      modelId: 'gemini-2.5-flash',
+    });
+
+    // Suggestion profile (Manual mode pinned to Gemini): STILL tries Groq Qwen 3.8 first, then manual Gemini
+    const manualSettings = {
+      ...autoSettings,
+      autoRoute: false,
+      activeProvider: 'gemini' as const,
+      selectedModels: {
+        ...DEFAULT_AI_SETTINGS.selectedModels,
+        gemini: 'gemini-2.5-pro',
+      },
+    };
+    const manualSuggestionCandidates = buildAvailableAiCandidates(manualSettings, {
+      serverGeminiReady: true,
+      cachedModels,
+      taskProfile: 'suggestion',
+    });
+    expect(manualSuggestionCandidates.map((c) => `${c.providerId}:${c.modelId}`)).toEqual([
+      'groq:qwen/qwen3.8-27b',
+      'groq:qwen/qwen3-32b',
+      'gemini:gemini-2.5-pro',
+    ]);
+  });
+
+  it('auto-discovers Groq Qwen 3.8 in manual mode, disables thinking mode, and falls back to manual model on 429', async () => {
+    const dispatchedRequests: Array<{ url: string; body?: Record<string, unknown> }> = [];
+    let groqHits = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const parsedBody =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as Record<string, unknown>)
+            : undefined;
+        dispatchedRequests.push({ url, body: parsedBody });
+
+        if (url === 'https://api.groq.com/openai/v1/models') {
+          return new Response(
+            JSON.stringify({
+              data: [
+                { id: 'llama-3.3-70b-versatile', active: true },
+                { id: 'qwen/qwen3.8-27b', active: true },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        if (url === 'https://api.groq.com/openai/v1/chat/completions') {
+          groqHits += 1;
+          if (groqHits === 1) {
+            // First test: verify reasoning_effort: 'none' and max_tokens succeed directly
+            return new Response(
+              JSON.stringify({
+                choices: [{ message: { content: '[{"name":"Ide Cepat"}]' } }],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          // Second test: simulate Groq 429 TPM hit so manual fallback runs
+          return new Response(
+            JSON.stringify({ error: { message: 'TPM limit reached' } }),
+            { status: 429, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '[{"name":"Ide Fallback"}]' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    const manualOpenRouterSettings = {
+      ...DEFAULT_AI_SETTINGS,
+      autoRoute: false,
+      activeProvider: 'openrouter' as const,
+      useLocalProxy: false,
+      selectedModels: {
+        ...DEFAULT_AI_SETTINGS.selectedModels,
+        openrouter: 'deepseek/deepseek-chat-v3:free',
+      },
+      apiKeys: {
+        ...DEFAULT_AI_SETTINGS.apiKeys,
+        groq: 'gsk_test_key',
+        openrouter: 'sk-or-test-key',
+      },
+    };
+
+    // 1. Even in manual OpenRouter mode, suggestions auto-discover and use Groq Qwen 3.8 with reasoning_effort: 'none'
+    const fastRes = await generateAiCompletionStream({
+      settings: manualOpenRouterSettings,
+      taskProfile: 'suggestion',
+      systemPrompt: 'System',
+      userPrompt: 'Buat 5 saran',
+      callbacks: { onUpdate: () => {} },
+    });
+    expect(fastRes.providerId).toBe('groq');
+    expect(fastRes.modelId).toBe('qwen/qwen3.8-27b');
+
+    const groqChatCall = dispatchedRequests.find(
+      (r) => r.url === 'https://api.groq.com/openai/v1/chat/completions',
+    );
+    expect(groqChatCall?.body?.reasoning_effort).toBe('none');
+    expect(groqChatCall?.body?.max_tokens).toBe(1400);
+
+    // 2. When Groq hits 429, suggestion seamlessly falls back to the manual OpenRouter model
+    const fallbackRes = await generateAiCompletionStream({
+      settings: manualOpenRouterSettings,
+      taskProfile: 'suggestion',
+      cachedModels: {
+        groq: [{ id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8', family: 'qwen' }],
+      },
+      systemPrompt: 'System',
+      userPrompt: 'Buat 5 saran',
+      callbacks: { onUpdate: () => {} },
+    });
+    expect(fallbackRes.providerId).toBe('openrouter');
+    expect(fallbackRes.modelId).toBe('deepseek/deepseek-chat-v3:free');
+  });
+});

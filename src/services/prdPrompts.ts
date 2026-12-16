@@ -1262,7 +1262,7 @@ export function buildCopilotSuggestionPrompts(params: {
     instruction:
       'Analyze product domain, user roles, business rules, UX edge cases, data/API contracts, security/compliance, rollout/operations, QA gaps, and thin existing sections to propose the highest-impact next refinements',
     mode: 'append',
-    targetTokenBudget: 1600,
+    targetTokenBudget: 1200,
   }).compressedPrompt;
 
   const excludeList = (params.excludeLabels ?? [])
