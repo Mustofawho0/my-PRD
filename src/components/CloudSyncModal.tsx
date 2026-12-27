@@ -236,26 +236,25 @@ export function CloudSyncModal({
       role='dialog'
       aria-modal='true'
       aria-labelledby='cloud-sync-modal-title'
-      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs'
+      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/50'
     >
-      <div className='w-full max-w-2xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[90dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl'>
+      <div className='w-full max-w-2xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[90dvh] flex flex-col rounded-lg bg-paper border border-rule overflow-hidden shadow-xl'>
         {/* Header */}
-        <div className='flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800'>
+        <div className='hue-0 flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-hue-rule bg-hue-tint'>
           <h2
             id='cloud-sync-modal-title'
-            className='text-sm sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 min-w-0'
+            className='text-xl font-bold tracking-tight min-w-0 flex items-center gap-2'
           >
-            <Cloud
-              className='w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0'
-              aria-hidden='true'
-            />
-            <span>Database Cloud Online &amp; Sinkronisasi Perangkat</span>
+            <span className='icon-tile'>
+              <Cloud className='w-4 h-4' aria-hidden='true' />
+            </span>
+            Penyimpanan cloud
           </h2>
           <button
             type='button'
             onClick={onClose}
             aria-label='Tutup pengaturan Database Cloud'
-            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-md text-soft hover:text-ink hover:bg-hover transition-colors'
           >
             <X className='w-5 h-5' aria-hidden='true' />
           </button>
@@ -265,25 +264,25 @@ export function CloudSyncModal({
         <div className='p-4 sm:p-6 overflow-y-auto space-y-5'>
           {/* Live Status Banner */}
           <div
-            className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            className={`p-4 rounded-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
               runtimeState === 'synced'
-                ? 'border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40'
+                ? 'border-note-rule bg-note'
                 : runtimeState === 'offline-fallback'
-                  ? 'border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40'
+                  ? 'border-warn-rule bg-warn-bg'
                   : runtimeState === 'error'
-                    ? 'border-red-300 dark:border-red-800 bg-red-50/80 dark:bg-red-950/40'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50'
+                    ? 'border-danger-rule bg-danger-bg'
+                    : 'border-rule bg-well'
             }`}
           >
             <div className='space-y-1'>
-              <div className='flex items-center gap-2 text-xs font-bold'>
+              <div className='flex items-center gap-2 text-sm font-bold'>
                 {runtimeState === 'synced' ? (
                   <>
                     <CheckCircle2
-                      className='w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0'
+                      className='w-4 h-4 text-soft shrink-0'
                       aria-hidden='true'
                     />
-                    <span className='text-teal-950 dark:text-teal-100'>
+                    <span className='text-note-ink'>
                       Terhubung ke{' '}
                       {formatCloudProviderLabel(
                         serverStatus.provider,
@@ -294,46 +293,46 @@ export function CloudSyncModal({
                 ) : runtimeState === 'syncing' || runtimeState === 'checking' ? (
                   <>
                     <Loader2
-                      className='w-4 h-4 text-teal-700 dark:text-teal-400 animate-spin motion-reduce:animate-none shrink-0'
+                      className='w-4 h-4 text-soft animate-spin motion-reduce:animate-none shrink-0'
                       aria-hidden='true'
                     />
-                    <span className='text-slate-900 dark:text-slate-100'>
+                    <span className='text-ink'>
                       Sedang menyinkronkan dokumen dengan Cloud...
                     </span>
                   </>
                 ) : runtimeState === 'offline-fallback' ? (
                   <>
                     <CloudOff
-                      className='w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0'
+                      className='w-4 h-4 text-warn-ink shrink-0'
                       aria-hidden='true'
                     />
-                    <span className='text-amber-950 dark:text-amber-200'>
-                      Mode Fallback Offline Aktif (Tersimpan Aman di Perangkat)
+                    <span className='text-warn-ink'>
+                      Sedang offline. Dokumen tersimpan di perangkat ini.
                     </span>
                   </>
                 ) : runtimeState === 'error' ? (
                   <>
                     <AlertCircle
-                      className='w-4 h-4 text-red-700 dark:text-red-400 shrink-0'
+                      className='w-4 h-4 text-danger-ink shrink-0'
                       aria-hidden='true'
                     />
-                    <span className='text-red-950 dark:text-red-200'>
-                      Koneksi Cloud Perlu Diperiksa (Data Tetap Aman di Lokal)
+                    <span className='text-danger-ink'>
+                      Koneksi cloud bermasalah. Dokumen tetap ada di perangkat ini.
                     </span>
                   </>
                 ) : (
                   <>
                     <Database
-                      className='w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0'
+                      className='w-4 h-4 text-soft shrink-0'
                       aria-hidden='true'
                     />
-                    <span className='text-slate-900 dark:text-slate-100'>
-                      Saat Ini Menggunakan Penyimpanan Lokal (LocalStorage)
+                    <span className='text-ink'>
+                      Dokumen hanya tersimpan di browser ini
                     </span>
                   </>
                 )}
               </div>
-              <p className='text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed'>
+              <p className='text-xs text-soft leading-relaxed'>
                 {runtimeState === 'synced'
                   ? `Auto-save cloud aktif untuk Workspace "${settings.workspaceId}".${formattedLastSync ? ` Sinkron terakhir pukul ${formattedLastSync}.` : ''}`
                   : runtimeState === 'offline-fallback'
@@ -349,7 +348,7 @@ export function CloudSyncModal({
                 type='button'
                 disabled={isBusy || runtimeState === 'syncing'}
                 onClick={() => void onManualSyncNow()}
-                className='cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 text-teal-900 dark:text-teal-200 hover:bg-teal-50 dark:hover:bg-teal-950/60 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                className='cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold border border-note-rule bg-paper text-note-ink hover:bg-hover disabled:opacity-50 transition-colors'
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${runtimeState === 'syncing' ? 'animate-spin motion-reduce:animate-none' : ''}`}
@@ -361,12 +360,12 @@ export function CloudSyncModal({
           </div>
 
           {/* Master Enable Toggle */}
-          <label className='cursor-pointer flex items-start justify-between gap-4 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40'>
+          <label className='cursor-pointer flex items-start justify-between gap-4 p-3.5 rounded-md border border-rule bg-well'>
             <div className='space-y-0.5'>
-              <span className='text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 block'>
-                Aktifkan Auto-Save &amp; Sinkronisasi Database Online
+              <span className='text-sm font-bold text-ink block'>
+                Simpan otomatis ke cloud
               </span>
-              <span className='text-[11px] text-slate-600 dark:text-slate-400 block'>
+              <span className='text-xs text-soft block'>
                 Menyimpan perubahan PRD otomatis ke cloud sekaligus mempertahankan{' '}
                 <code>localStorage</code> sebagai cache cepat &amp; cadangan saat offline.
               </span>
@@ -377,7 +376,7 @@ export function CloudSyncModal({
               onChange={(e) =>
                 setDraft((prev) => ({ ...prev, enabled: e.target.checked }))
               }
-              className='mt-1 w-4 h-4 rounded text-teal-700 focus:ring-teal-600 shrink-0'
+              className='mt-1 w-4 h-4 rounded shrink-0'
             />
           </label>
 
@@ -385,8 +384,8 @@ export function CloudSyncModal({
             <>
               {/* Connection Source Selector */}
               <div className='space-y-2'>
-                <span className='block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400'>
-                  1. Sumber Koneksi Database Cloud
+                <span className='block text-sm font-semibold text-soft'>
+                  1. Sumber database
                 </span>
                 <div className='grid grid-cols-1 sm:grid-cols-2 gap-2.5'>
                   <button
@@ -394,27 +393,27 @@ export function CloudSyncModal({
                     onClick={() =>
                       setDraft((prev) => ({ ...prev, mode: 'server-auto' }))
                     }
-                    className={`cursor-pointer p-3.5 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    className={`cursor-pointer p-3.5 rounded-md border text-left transition-colors ${
                       draft.mode === 'server-auto'
-                        ? 'border-teal-700 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/40'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                        ? 'border-ink bg-note'
+                        : 'border-rule bg-paper hover:border-edge'
                     }`}
                   >
                     <div className='flex items-center justify-between gap-2'>
-                      <span className='text-xs font-bold text-slate-900 dark:text-slate-100'>
+                      <span className='text-sm font-bold text-ink'>
                         Vercel Storage / Server Env
                       </span>
                       {hasServerOrViteDb ? (
-                        <span className='px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-900 dark:bg-teal-900/70 dark:text-teal-200'>
+                        <span className='px-2 py-0.5 rounded text-xs font-bold bg-note text-note-ink'>
                           Terdeteksi
                         </span>
                       ) : (
-                        <span className='px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-400'>
+                        <span className='px-2 py-0.5 rounded text-xs font-semibold bg-rule text-ink'>
                           Belum Diatur
                         </span>
                       )}
                     </div>
-                    <p className='text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-snug'>
+                    <p className='text-xs text-soft mt-1 leading-snug'>
                       Otomatis memakai Upstash Redis (Vercel KV), Neon Postgres, atau Supabase dari Environment Variables Vercel.
                     </p>
                   </button>
@@ -424,21 +423,21 @@ export function CloudSyncModal({
                     onClick={() =>
                       setDraft((prev) => ({ ...prev, mode: 'custom-supabase' }))
                     }
-                    className={`cursor-pointer p-3.5 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    className={`cursor-pointer p-3.5 rounded-md border text-left transition-colors ${
                       draft.mode === 'custom-supabase'
-                        ? 'border-teal-700 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/40'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                        ? 'border-ink bg-note'
+                        : 'border-rule bg-paper hover:border-edge'
                     }`}
                   >
                     <div className='flex items-center justify-between gap-2'>
-                      <span className='text-xs font-bold text-slate-900 dark:text-slate-100'>
+                      <span className='text-sm font-bold text-ink'>
                         Koneksi Supabase Langsung
                       </span>
-                      <span className='px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100/80 text-teal-900 dark:bg-teal-950 dark:text-teal-300'>
+                      <span className='px-2 py-0.5 rounded text-xs font-bold bg-note text-note-ink'>
                         Tanpa Redeploy
                       </span>
                     </div>
-                    <p className='text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-snug'>
+                    <p className='text-xs text-soft mt-1 leading-snug'>
                       Tempelkan Project URL &amp; Anon Key Supabase gratis langsung di aplikasi tanpa perlu mengatur ulang Vercel.
                     </p>
                   </button>
@@ -447,29 +446,29 @@ export function CloudSyncModal({
 
               {/* Mode-Specific Details */}
               {draft.mode === 'server-auto' ? (
-                <div className='p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 space-y-2 text-xs'>
+                <div className='p-4 rounded-md border border-rule bg-well space-y-2 text-sm'>
                   {hasServerOrViteDb ? (
-                    <div className='flex items-start gap-2 text-teal-900 dark:text-teal-200'>
+                    <div className='flex items-start gap-2 text-note-ink'>
                       <CheckCircle2
-                        className='w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400'
+                        className='w-4 h-4 shrink-0 mt-0.5 text-soft'
                         aria-hidden='true'
                       />
                       <div>
                         <p className='font-bold'>
                           Server Vercel sudah terhubung ke{' '}
-                          {formatCloudProviderLabel(serverStatus.provider)}!
+                          {formatCloudProviderLabel(serverStatus.provider)}.
                         </p>
-                        <p className='text-[11px] text-slate-600 dark:text-slate-400 mt-0.5'>
+                        <p className='text-xs text-soft mt-0.5'>
                           Semua perangkat yang membuka link Vercel Anda otomatis memakai database online ini tanpa perlu memasukkan URL/API key database lagi.
                         </p>
                       </div>
                     </div>
                   ) : (
-                    <div className='space-y-2 text-slate-700 dark:text-slate-300'>
-                      <p className='font-bold text-slate-900 dark:text-slate-100'>
-                        Cara Menghubungkan Database Gratis di Dashboard Vercel (1 Menit):
+                    <div className='space-y-2 text-ink'>
+                      <p className='font-bold text-ink'>
+                        Cara menghubungkan database gratis di Vercel
                       </p>
-                      <ol className='list-decimal pl-4 space-y-1 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed'>
+                      <ol className='list-decimal pl-4 space-y-1 text-xs text-soft leading-relaxed'>
                         <li>
                           Buka proyek Anda di <strong>Vercel Dashboard</strong> &rarr; klik tab{' '}
                           <strong>Storage</strong> &rarr; <strong>Create Database</strong>.
@@ -483,23 +482,23 @@ export function CloudSyncModal({
                         <li>
                           Klik <strong>Connect to Project</strong> lalu lakukan{' '}
                           <strong>Redeploy</strong> di Vercel. Atau gunakan tab{' '}
-                          <strong>Koneksi Supabase Langsung</strong> di atas bila ingin langsung aktif sekarang!
+                          <strong>Koneksi Supabase Langsung</strong> di atas bila ingin langsung aktif.
                         </li>
                       </ol>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className='p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3.5'>
+                <div className='p-4 rounded-md border border-rule bg-well space-y-3.5'>
                   <div className='flex flex-wrap items-center justify-between gap-2'>
-                    <span className='text-xs font-bold text-slate-900 dark:text-slate-100'>
-                      Kredensial Proyek Supabase (Gratis 500MB)
+                    <span className='text-sm font-bold text-ink'>
+                      Kredensial Supabase
                     </span>
                     <div className='flex flex-wrap items-center gap-2'>
                       <button
                         type='button'
                         onClick={() => setShowSqlBox((prev) => !prev)}
-                        className='cursor-pointer px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors'
+                        className='cursor-pointer px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-semibold border border-note-rule bg-note text-note-ink hover:bg-hover transition-colors'
                       >
                         {showSqlBox ? 'Sembunyikan SQL' : 'Lihat Skrip SQL Tabel'}
                       </button>
@@ -507,7 +506,7 @@ export function CloudSyncModal({
                         href='https://supabase.com/dashboard'
                         target='_blank'
                         rel='noopener noreferrer'
-                        className='inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors'
+                        className='inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-semibold bg-action hover:bg-action-hover text-on-action transition-colors'
                       >
                         <span>Buka Supabase</span>
                         <ExternalLink className='w-3 h-3' aria-hidden='true' />
@@ -516,25 +515,25 @@ export function CloudSyncModal({
                   </div>
 
                   {showSqlBox && (
-                    <div className='rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2'>
+                    <div className='rounded-md border border-rule bg-paper p-3 space-y-2'>
                       <div className='flex items-center justify-between gap-2'>
-                        <span className='text-[11px] font-semibold text-slate-700 dark:text-slate-300'>
+                        <span className='text-xs font-semibold text-ink'>
                           Jalankan 1x di menu &ldquo;SQL Editor&rdquo; Supabase:
                         </span>
                         <button
                           type='button'
                           onClick={() => void handleCopySql()}
-                          className='cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-teal-700 text-white dark:bg-teal-500 dark:text-slate-950 hover:opacity-90 transition-opacity'
+                          className='cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-action text-on-action hover:opacity-90 transition-opacity'
                         >
                           {copiedSql ? (
                             <Check className='w-3.5 h-3.5' aria-hidden='true' />
                           ) : (
                             <Copy className='w-3.5 h-3.5' aria-hidden='true' />
                           )}
-                          <span>{copiedSql ? 'SQL Tersalin!' : 'Salin Skrip SQL'}</span>
+                          <span>{copiedSql ? 'SQL tersalin' : 'Salin Skrip SQL'}</span>
                         </button>
                       </div>
-                      <pre className='max-h-36 overflow-auto p-2.5 rounded-lg bg-slate-950 text-slate-100 text-[11px] font-mono leading-relaxed'>
+                      <pre className='max-h-36 overflow-auto p-2.5 rounded-md bg-well text-ink text-xs font-mono leading-relaxed'>
                         {SUPABASE_SCHEMA_SQL}
                       </pre>
                     </div>
@@ -543,7 +542,7 @@ export function CloudSyncModal({
                   <div>
                     <label
                       htmlFor='cloud-supabase-url'
-                      className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'
+                      className='block text-sm font-semibold text-ink mb-1'
                     >
                       Supabase Project URL
                     </label>
@@ -558,14 +557,14 @@ export function CloudSyncModal({
                         }))
                       }
                       placeholder='https://xxxxxxxxxxxx.supabase.co'
-                      className='w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                      className='w-full px-3.5 py-2 rounded-md text-sm font-mono bg-paper border border-edge text-ink'
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor='cloud-supabase-key'
-                      className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'
+                      className='block text-sm font-semibold text-ink mb-1'
                     >
                       Supabase Publishable Key (<code>sb_publishable_...</code>) atau Anon Key
                     </label>
@@ -582,7 +581,7 @@ export function CloudSyncModal({
                         }
                         placeholder='sb_publishable_... atau eyJhbGciOiJIUzI1NiIs...'
                         autoComplete='off'
-                        className='w-full pl-3.5 pr-10 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                        className='w-full pl-3.5 pr-10 py-2 rounded-md text-sm font-mono bg-paper border border-edge text-ink'
                       />
                       <button
                         type='button'
@@ -592,7 +591,7 @@ export function CloudSyncModal({
                             ? 'Sembunyikan Supabase Key'
                             : 'Tampilkan Supabase Key'
                         }
-                        className='cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        className='cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-soft hover:text-ink'
                       >
                         {showAnonKey ? (
                           <EyeOff className='w-4 h-4' aria-hidden='true' />
@@ -607,15 +606,15 @@ export function CloudSyncModal({
 
               {/* Cross-Device Workspace Identity & Passcode */}
               <div className='space-y-3'>
-                <span className='block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400'>
-                  2. Identitas Workspace Lintas Perangkat (HP &amp; Laptop)
+                <span className='block text-sm font-semibold text-soft'>
+                  2. Workspace
                 </span>
 
                 <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
                   <div>
                     <label
                       htmlFor='cloud-workspace-id'
-                      className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'
+                      className='block text-sm font-semibold text-ink mb-1'
                     >
                       ID Workspace
                     </label>
@@ -631,17 +630,17 @@ export function CloudSyncModal({
                         if (pinValidationError) setPinValidationError(null);
                       }}
                       placeholder='default'
-                      className='w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                      className='w-full px-3.5 py-2 rounded-md text-sm font-mono bg-paper border border-edge text-ink'
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor='cloud-workspace-pin'
-                      className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1'
+                      className='block text-sm font-semibold text-ink mb-1 flex items-center gap-1'
                     >
                       <Lock
-                        className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400'
+                        className='w-3.5 h-3.5 text-soft'
                         aria-hidden='true'
                       />
                       <span>
@@ -669,10 +668,10 @@ export function CloudSyncModal({
                         }}
                         placeholder='Kosongkan atau isi PIN rahasia...'
                         autoComplete='off'
-                        className={`w-full pl-3.5 pr-10 py-2 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-slate-950 border text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 ${
+                        className={`w-full pl-3.5 pr-10 py-2 rounded-md text-sm font-mono bg-paper border text-ink focus:outline-none focus:ring-2 ${
                           pinValidationError
-                            ? 'border-red-400 dark:border-red-700 focus:ring-red-500'
-                            : 'border-slate-300 dark:border-slate-700 focus:ring-teal-600'
+                            ? 'border-danger-rule focus:ring-danger'
+                            : 'border-edge focus:ring-pen'
                         }`}
                       />
                       <button
@@ -681,7 +680,7 @@ export function CloudSyncModal({
                         aria-label={
                           showPasscode ? 'Sembunyikan PIN' : 'Tampilkan PIN'
                         }
-                        className='cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        className='cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-soft hover:text-ink'
                       >
                         {showPasscode ? (
                           <EyeOff className='w-4 h-4' aria-hidden='true' />
@@ -697,29 +696,29 @@ export function CloudSyncModal({
                   <div
                     id='cloud-workspace-pin-error'
                     role='alert'
-                    className='flex items-start gap-2 p-3 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs font-medium text-red-900 dark:text-red-200'
+                    className='flex items-start gap-2 p-3 rounded-md border border-danger-rule bg-danger-bg text-sm font-medium text-danger-ink'
                   >
                     <AlertCircle
-                      className='w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400'
+                      className='w-4 h-4 shrink-0 mt-0.5 text-danger-ink'
                       aria-hidden='true'
                     />
                     <span>{pinValidationError}</span>
                   </div>
                 )}
 
-                <p className='text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed'>
+                <p className='text-xs text-soft leading-relaxed'>
                   Masukkan <strong>ID Workspace</strong> dan <strong>PIN</strong> yang sama di HP maupun Laptop untuk menyinkronkan daftar PRD yang sama. Kombinasi ID + PIN di-hash secara kriptografis (SHA-256) sehingga ruang kerja Anda terlindungi dari pengunjung lain di URL publik Vercel.
                 </p>
               </div>
 
               {/* Explicit Local-to-Cloud Push Action */}
               {draftConfigured && (
-                <div className='p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3'>
-                  <div className='text-xs'>
-                    <span className='font-bold text-slate-900 dark:text-slate-100 block'>
-                      Migrasi Dokumen Browser Saat Ini ({documentCount} dokumen)
+                <div className='p-3.5 rounded-md border border-rule bg-well flex flex-col sm:flex-row sm:items-center justify-between gap-3'>
+                  <div className='text-sm'>
+                    <span className='font-bold text-ink block'>
+                      Unggah ulang {documentCount} dokumen dari browser ini
                     </span>
-                    <span className='text-[11px] text-slate-500 dark:text-slate-400'>
+                    <span className='text-xs text-soft'>
                       Dokumen lokal otomatis dimigrasikan saat pertama terhubung. Klik tombol ini bila Anda ingin mengunggah ulang seluruh dokumen yang tampil sekarang ke Workspace di atas.
                     </span>
                   </div>
@@ -727,9 +726,9 @@ export function CloudSyncModal({
                     type='button'
                     disabled={isBusy}
                     onClick={() => void handleForceUpload()}
-                    className='cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                    className='cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-sm font-semibold border border-edge bg-paper text-ink hover:bg-hover disabled:opacity-50 transition-colors'
                   >
-                    <Upload className='w-3.5 h-3.5 text-teal-700 dark:text-teal-400' aria-hidden='true' />
+                    <Upload className='w-3.5 h-3.5 text-soft' aria-hidden='true' />
                     <span>Unggah ke Cloud</span>
                   </button>
                 </div>
@@ -741,10 +740,10 @@ export function CloudSyncModal({
           {localFeedback && (
             <div
               role='status'
-              className={`p-3.5 rounded-xl text-xs font-medium border ${
+              className={`p-3.5 rounded-md text-sm font-medium border ${
                 localFeedback.type === 'success'
-                  ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-300 dark:border-teal-800 text-teal-900 dark:text-teal-200'
-                  : 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200'
+                  ? 'bg-note border-note-rule text-note-ink'
+                  : 'bg-danger-bg border-danger-rule text-danger-ink'
               }`}
             >
               {localFeedback.text}
@@ -752,9 +751,9 @@ export function CloudSyncModal({
           )}
 
           {/* API Key Isolation Guarantee */}
-          <div className='flex items-start gap-2 text-[11px] text-slate-500 dark:text-slate-400'>
+          <div className='flex items-start gap-2 text-xs text-soft'>
             <ShieldCheck
-              className='w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400'
+              className='w-4 h-4 shrink-0 mt-0.5 text-soft'
               aria-hidden='true'
             />
             <span>
@@ -764,11 +763,11 @@ export function CloudSyncModal({
         </div>
 
         {/* Footer */}
-        <div className='flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800'>
+        <div className='flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 bg-well border-t border-rule'>
           <button
             type='button'
             onClick={onClose}
-            className='cursor-pointer min-h-10 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer min-h-10 px-4 py-2 rounded-md text-sm font-semibold border border-edge bg-paper text-ink hover:bg-hover transition-colors'
           >
             Tutup
           </button>
@@ -776,7 +775,7 @@ export function CloudSyncModal({
             type='button'
             disabled={isBusy}
             onClick={() => void handleSaveAndSync()}
-            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2 rounded-md text-sm font-semibold bg-action hover:bg-action-hover text-on-action disabled:opacity-50 transition-colors'
           >
             {isBusy ? (
               <Loader2 className='w-4 h-4 shrink-0 animate-spin motion-reduce:animate-none' aria-hidden='true' />
@@ -785,8 +784,8 @@ export function CloudSyncModal({
             )}
             <span>
               {draftConfigured
-                ? 'Simpan & Sinkronkan Cloud'
-                : 'Simpan Pengaturan'}
+                ? 'Simpan dan sinkronkan'
+                : 'Simpan pengaturan'}
             </span>
           </button>
         </div>

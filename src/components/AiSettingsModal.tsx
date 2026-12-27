@@ -6,15 +6,15 @@ import {
   type SetStateAction,
 } from 'react';
 import {
+  Check,
   CheckCircle2,
   ExternalLink,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   RefreshCw,
+  Settings2,
   ShieldCheck,
-  Sparkles,
   Wifi,
   X,
 } from 'lucide-react';
@@ -313,28 +313,27 @@ export function AiSettingsModal({
       role='dialog'
       aria-modal='true'
       aria-labelledby='ai-settings-title'
-      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs'
+      className='fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/50'
     >
-      <div className='w-full max-w-3xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[90dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden'>
+      <div className='w-full max-w-3xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[90dvh] flex flex-col rounded-lg bg-paper border border-rule overflow-hidden'>
         {/* Header */}
-        <div className='flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800'>
+        <div className='hue-2 flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-hue-rule bg-hue-tint'>
           <div className='min-w-0'>
             <h2
               id='ai-settings-title'
-              className='text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2'
+              className='text-xl font-bold tracking-tight text-ink flex items-center gap-2'
             >
-              <KeyRound
-                className='w-5 h-5 shrink-0 text-teal-700 dark:text-teal-400'
-                aria-hidden='true'
-              />
-              <span>Pengaturan Provider & Model Cloud AI Gratis</span>
+              <span className='icon-tile'>
+                <Settings2 className='w-4 h-4' aria-hidden='true' />
+              </span>
+              <span>Pengaturan AI</span>
             </h2>
           </div>
           <button
             type='button'
             onClick={onClose}
             aria-label='Tutup pengaturan AI'
-            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer shrink-0 min-w-10 min-h-10 p-2 inline-flex items-center justify-center rounded-md text-soft hover:text-ink hover:bg-hover transition-colors'
           >
             <X className='w-5 h-5' aria-hidden='true' />
           </button>
@@ -343,18 +342,14 @@ export function AiSettingsModal({
         {/* Body */}
         <div className='p-4 sm:p-6 overflow-y-auto space-y-5'>
           {/* Auto-Route Toggle Card */}
-          <label className='cursor-pointer flex items-start justify-between gap-4 p-4 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40'>
+          <label className='cursor-pointer flex items-start justify-between gap-4 p-4 rounded-md border border-note-rule bg-note'>
             <div className='space-y-1'>
-              <span className='text-sm font-bold text-teal-950 dark:text-teal-100 flex items-center gap-2'>
-                <Sparkles
-                  className='w-4 h-4 text-teal-700 dark:text-teal-400'
-                  aria-hidden='true'
-                />
+              <span className='text-sm font-bold text-note-ink flex items-center gap-2'>
                 <span>
-                  Gunakan AI yang Tersedia Secara Otomatis (Tanpa Pilih Manual)
+                  Pilih model AI secara otomatis
                 </span>
               </span>
-              {/* <p className='text-xs text-teal-900/85 dark:text-teal-200/85'>
+              {/* <p className='text-sm text-note-ink'>
                 Saat aktif, sistem langsung menguji koneksi dan memprioritaskan
                 model dengan kapasitas RPM/TPM tertinggi agar PRD panjang tidak
                 terpotong di tengah jalan. Bila server sibuk/limit, otomatis
@@ -366,7 +361,7 @@ export function AiSettingsModal({
               type='checkbox'
               checked={settings.autoRoute}
               onChange={(e) => handleAutoRouteToggle(e.target.checked)}
-              className='mt-1 w-4 h-4 rounded text-teal-700 focus:ring-teal-600 shrink-0'
+              className='mt-1 w-4 h-4 rounded shrink-0'
             />
           </label>
 
@@ -375,8 +370,8 @@ export function AiSettingsModal({
             <>
               {/* Provider Tabs */}
               <div>
-                <span className='block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-2'>
-                  1. Pilih Provider Cloud AI Aktif (Mode Manual)
+                <span className='block text-sm font-semibold text-soft mb-2'>
+                  1. Provider
                 </span>
                 <div className='grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2'>
                   {PROVIDER_LIST.map((prov) => {
@@ -389,34 +384,23 @@ export function AiSettingsModal({
                         key={prov.id}
                         type='button'
                         onClick={() => handleProviderSelect(prov.id)}
-                        className={`cursor-pointer relative flex flex-col items-start p-3 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                        className={`cursor-pointer relative flex flex-col items-start p-3 rounded-md border text-left transition-colors ${
                           isSelected
-                            ? 'border-teal-700 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/50 text-teal-950 dark:text-teal-100'
-                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
+                            ? 'border-ink bg-note text-note-ink'
+                            : 'border-rule bg-well text-ink hover:border-edge'
                         }`}
                       >
                         <div className='w-full flex items-center justify-between gap-1'>
-                          <span className='text-xs font-bold truncate'>
+                          <span className='text-sm font-bold truncate'>
                             {prov.shortName}
                           </span>
                           {hasKey && (
                             <CheckCircle2
-                              className='w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400'
+                              className='w-3.5 h-3.5 shrink-0 text-soft'
                               aria-label='API Key tersimpan'
                             />
                           )}
                         </div>
-                        <span className='text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1'>
-                          {prov.id === 'openrouter'
-                            ? ''
-                            : prov.id === 'gemini'
-                              ? ''
-                              : prov.id === 'groq'
-                                ? ''
-                                : prov.id === 'huggingface'
-                                  ? ''
-                                  : 'GitHub / DashScope'}
-                        </span>
                       </button>
                     );
                   })}
@@ -424,13 +408,13 @@ export function AiSettingsModal({
               </div>
 
               {/* Active Provider Info Card */}
-              <div className='p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-2'>
+              <div className='p-4 rounded-md bg-well border border-rule space-y-2'>
                 <div className='flex flex-wrap items-center justify-between gap-2'>
                   <div>
-                    <h3 className='text-sm font-bold text-slate-900 dark:text-slate-100'>
+                    <h3 className='text-sm font-bold text-ink'>
                       {providerConfig.name}
                     </h3>
-                    <p className='text-xs text-slate-600 dark:text-slate-400'>
+                    <p className='text-sm text-soft'>
                       {providerConfig.subtitle}
                     </p>
                   </div>
@@ -438,13 +422,13 @@ export function AiSettingsModal({
                     href={providerConfig.keyUrl}
                     target='_blank'
                     rel='noopener noreferrer'
-                    className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors'
+                    className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold bg-action hover:bg-action-hover text-on-action transition-colors'
                   >
-                    <span>Ambil API Key Gratis</span>
+                    <span>Ambil API Key</span>
                     <ExternalLink className='w-3.5 h-3.5' aria-hidden='true' />
                   </a>
                 </div>
-                <p className='text-xs text-teal-800 dark:text-teal-300 bg-teal-100/60 dark:bg-teal-950/50 px-3 py-1.5 rounded-lg'>
+                <p className='text-sm text-ink bg-note px-3 py-1.5 rounded-md'>
                   {providerConfig.freeTierNote}
                 </p>
               </div>
@@ -454,7 +438,7 @@ export function AiSettingsModal({
                 <div className='space-y-2'>
                   <label
                     htmlFor='custom-base-url'
-                    className='block text-xs font-semibold text-slate-700 dark:text-slate-300'
+                    className='block text-sm font-semibold text-ink'
                   >
                     Endpoint Base URL (OpenAI-Compatible HTTPS)
                   </label>
@@ -474,7 +458,7 @@ export function AiSettingsModal({
                             },
                           });
                         }}
-                        className='cursor-pointer px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors'
+                        className='cursor-pointer px-2.5 py-1 rounded-md text-sm font-medium bg-well text-ink hover:bg-hover transition-colors'
                       >
                         {preset.name}
                       </button>
@@ -491,7 +475,7 @@ export function AiSettingsModal({
                       })
                     }
                     placeholder='https://models.inference.ai.azure.com'
-                    className='w-full px-3.5 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                    className='w-full px-3.5 py-2.5 rounded-md text-sm bg-paper border border-edge text-ink'
                   />
                 </div>
               )}
@@ -501,18 +485,18 @@ export function AiSettingsModal({
                 <div className='flex flex-wrap items-center justify-between gap-2 mb-1.5'>
                   <label
                     htmlFor='provider-api-key'
-                    className='block text-xs font-semibold text-slate-700 dark:text-slate-300'
+                    className='block text-sm font-semibold text-ink'
                   >
                     2. API Key {providerConfig.shortName}
                   </label>
                   {hasServerKey(activeProvider, serverAiKeys) &&
                     !currentApiKey.trim() && (
-                      <span className='inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-300'>
+                      <span className='inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold bg-note text-note-ink'>
                         <CheckCircle2
                           className='w-3.5 h-3.5'
                           aria-hidden='true'
                         />
-                        <span>Aktif dari Server (Environment Variables)</span>
+                        <span>Sudah diatur di server</span>
                       </span>
                     )}
                 </div>
@@ -524,11 +508,11 @@ export function AiSettingsModal({
                     onChange={(e) => handleApiKeyChange(e.target.value)}
                     placeholder={
                       hasServerKey(activeProvider, serverAiKeys)
-                        ? 'Opsional — Kosongkan untuk memakai API Key yang tersimpan di server'
+                        ? 'Kosongkan untuk memakai API Key dari server'
                         : providerConfig.keyPlaceholder
                     }
                     autoComplete='off'
-                    className='w-full pl-3.5 pr-11 py-2.5 rounded-xl text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                    className='w-full pl-3.5 pr-11 py-2.5 rounded-md text-sm font-mono bg-paper border border-edge text-ink'
                   />
                   <button
                     type='button'
@@ -536,7 +520,7 @@ export function AiSettingsModal({
                     aria-label={
                       showApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'
                     }
-                    className='cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                    className='cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-soft hover:text-ink'
                   >
                     {showApiKey ? (
                       <EyeOff className='w-4 h-4' aria-hidden='true' />
@@ -545,7 +529,7 @@ export function AiSettingsModal({
                     )}
                   </button>
                 </div>
-                <p className='text-[11px] text-slate-500 dark:text-slate-400 mt-1'>
+                <p className='text-xs text-soft mt-1'>
                   {providerConfig.keyGuide}
                 </p>
               </div>
@@ -556,13 +540,13 @@ export function AiSettingsModal({
                   <div className='flex flex-wrap items-center gap-2'>
                     <label
                       htmlFor='provider-model-select'
-                      className='block text-xs font-semibold text-slate-700 dark:text-slate-300'
+                      className='block text-sm font-semibold text-ink'
                     >
-                      3. Pilih Model AI Cloud yang Tersedia
+                      3. Model
                     </label>
                     {availableModels.length > 0 && (
-                      <span className='inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-100/80 text-teal-900 dark:bg-teal-950/70 dark:text-teal-300'>
-                        Live: {availableModels.length} model aktif
+                      <span className='inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-note text-note-ink'>
+                        {availableModels.length} model tersedia
                       </span>
                     )}
                   </div>
@@ -571,7 +555,7 @@ export function AiSettingsModal({
                       type='button'
                       onClick={handleSyncFreeModels}
                       disabled={isSyncingModels}
-                      className='cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 border border-teal-300/70 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/60 disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                      className='cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm font-semibold text-ink bg-note border border-note-rule hover:bg-hover disabled:opacity-60 transition-colors'
                     >
                       {isSyncingModels ? (
                         <Loader2
@@ -584,18 +568,18 @@ export function AiSettingsModal({
                       <span>
                         {isSyncingModels
                           ? 'Memuat Daftar Model...'
-                          : 'Muat Ulang Model Tersedia'}
+                          : 'Muat ulang model'}
                       </span>
                     </button>
                   )}
                 </div>
 
                 {availableModels.length === 0 ? (
-                  <div className='px-3.5 py-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 flex items-center gap-2'>
+                  <div className='px-3.5 py-3 rounded-md text-sm bg-well border border-rule text-soft flex items-center gap-2'>
                     {isSyncingModels ? (
                       <>
                         <Loader2
-                          className='w-4 h-4 shrink-0 animate-spin text-teal-700 dark:text-teal-400'
+                          className='w-4 h-4 shrink-0 animate-spin text-soft'
                           aria-hidden='true'
                         />
                         <span>
@@ -607,8 +591,8 @@ export function AiSettingsModal({
                     ) : (
                       <span>
                         {currentModel
-                          ? `Menggunakan ID model manual "${currentModel}". Klik "Muat Ulang Model Tersedia" atau masukkan API Key untuk memuat katalog model live.`
-                          : `Masukkan API Key ${providerConfig.shortName} (atau klik "Muat Ulang Model Tersedia") agar daftar model yang aktif terisi otomatis dari server.`}
+                          ? `Menggunakan ID model manual "${currentModel}". Klik "Muat ulang model" atau masukkan API Key untuk memuat katalog model live.`
+                          : `Masukkan API Key ${providerConfig.shortName} (atau klik "Muat ulang model") agar daftar model yang aktif terisi otomatis dari server.`}
                       </span>
                     )}
                   </div>
@@ -627,7 +611,7 @@ export function AiSettingsModal({
                         handleModelChange(e.target.value);
                       }
                     }}
-                    className='w-full px-3.5 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                    className='w-full px-3.5 py-2.5 rounded-md text-sm bg-paper border border-edge text-ink'
                   >
                     {!availableModels.some((m) => m.id === currentModel) &&
                       currentModel && (
@@ -652,13 +636,13 @@ export function AiSettingsModal({
                     onChange={(e) => setCustomModelManual(e.target.value)}
                     placeholder='Atau ketik ID model cloud manual (mis. qwen/qwen3-32b:free)'
                     aria-label='ID model kustom manual'
-                    className='flex-1 min-h-9 px-3 py-1.5 rounded-lg text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
+                    className='flex-1 min-h-9 px-3 py-1.5 rounded-md text-sm font-mono bg-well border border-rule text-ink'
                   />
                   <button
                     type='button'
                     onClick={handleApplyManualModel}
                     disabled={!customModelManual.trim()}
-                    className='cursor-pointer min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors'
+                    className='cursor-pointer min-h-9 px-3 py-1.5 rounded-md text-sm font-semibold bg-rule text-ink hover:bg-hover disabled:opacity-50 transition-colors'
                   >
                     Pakai ID
                   </button>
@@ -669,7 +653,7 @@ export function AiSettingsModal({
 
           {/* Proxy & Temperature */}
           <div className='grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1'>
-            <label className='cursor-pointer flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'>
+            <label className='cursor-pointer flex items-start gap-2.5 p-3 rounded-md border border-rule bg-well'>
               <input
                 type='checkbox'
                 checked={settings.useLocalProxy}
@@ -679,13 +663,13 @@ export function AiSettingsModal({
                     useLocalProxy: e.target.checked,
                   })
                 }
-                className='mt-0.5 rounded text-teal-700 focus:ring-teal-600'
+                className='mt-0.5 rounded'
               />
-              <div className='text-xs'>
-                <span className='font-semibold text-slate-800 dark:text-slate-200 block'>
-                  Gunakan Local CORS Proxy
+              <div className='text-sm'>
+                <span className='font-semibold text-ink block'>
+                  Gunakan proxy CORS lokal
                 </span>
-                <span className='text-slate-500 dark:text-slate-400'>
+                <span className='text-soft'>
                   Mencegah error CORS saat mengakses endpoint AI yang tidak
                   mengizinkan permintaan langsung dari browser. Gunakan hanya
                   jika Anda mengalami masalah CORS.
@@ -693,15 +677,15 @@ export function AiSettingsModal({
               </div>
             </label>
 
-            <div className='p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'>
-              <div className='flex items-center justify-between text-xs mb-1'>
+            <div className='p-3 rounded-md border border-rule bg-well'>
+              <div className='flex items-center justify-between text-sm mb-1'>
                 <label
                   htmlFor='ai-temp-range'
-                  className='font-semibold text-slate-800 dark:text-slate-200'
+                  className='font-semibold text-ink'
                 >
-                  Temperatur Kreativitas AI
+                  Temperatur
                 </label>
-                <span className='font-mono font-semibold text-teal-700 dark:text-teal-400'>
+                <span className='font-mono font-semibold text-soft'>
                   {settings.temperature.toFixed(1)}
                 </span>
               </div>
@@ -718,9 +702,9 @@ export function AiSettingsModal({
                     temperature: parseFloat(e.target.value),
                   })
                 }
-                className='w-full accent-teal-700 dark:accent-teal-400'
+                className='w-full accent-pen'
               />
-              <p className='text-[11px] text-slate-500 dark:text-slate-400'>
+              <p className='text-xs text-soft'>
                 0.3–0.5 ideal untuk PRD teknis yang presisi & konsisten.
               </p>
             </div>
@@ -730,10 +714,10 @@ export function AiSettingsModal({
           {feedback && (
             <div
               role='status'
-              className={`p-3.5 rounded-xl text-xs font-medium border ${
+              className={`p-3.5 rounded-md text-sm font-medium border ${
                 feedback.type === 'success'
-                  ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-300 dark:border-teal-800 text-teal-900 dark:text-teal-200'
-                  : 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200'
+                  ? 'bg-note border-note-rule text-note-ink'
+                  : 'bg-danger-bg border-danger-rule text-danger-ink'
               }`}
             >
               {feedback.message}
@@ -741,9 +725,9 @@ export function AiSettingsModal({
           )}
 
           {/* LocalStorage Security Note */}
-          <div className='flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400'>
+          <div className='flex items-center gap-2 text-xs text-soft'>
             <ShieldCheck
-              className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
+              className='w-4 h-4 shrink-0 text-soft'
               aria-hidden='true'
             />
             <span>
@@ -755,7 +739,7 @@ export function AiSettingsModal({
         </div>
 
         {/* Footer */}
-        <div className='flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800'>
+        <div className='flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 py-3.5 sm:py-4 bg-well border-t border-rule'>
           <button
             type='button'
             onClick={() =>
@@ -764,30 +748,30 @@ export function AiSettingsModal({
                 : void handleTestConnection()
             }
             disabled={isTesting || !canRunTest}
-            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-md text-sm font-semibold border border-edge bg-paper text-ink hover:bg-hover disabled:opacity-50 transition-colors'
           >
             {isTesting ? (
               <Loader2 className='w-4 h-4 shrink-0 animate-spin' aria-hidden='true' />
             ) : (
               <Wifi
-                className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
+                className='w-4 h-4 shrink-0 text-soft'
                 aria-hidden='true'
               />
             )}
             <span>
               {isTesting && settings.autoRoute
                 ? 'Menguji & Memilih Model Terbaik...'
-                : 'Tes Koneksi Model'}
+                : 'Tes koneksi'}
             </span>
           </button>
 
           <button
             type='button'
             onClick={onClose}
-            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='cursor-pointer inline-flex items-center justify-center gap-2 min-h-10 px-5 py-2 rounded-md text-sm font-semibold bg-action hover:bg-action-hover text-on-action transition-colors'
           >
-            <Sparkles className='w-4 h-4 shrink-0' aria-hidden='true' />
-            <span>Simpan & Selesai</span>
+            <Check className='w-4 h-4 shrink-0' aria-hidden='true' />
+            <span>Selesai</span>
           </button>
         </div>
       </div>

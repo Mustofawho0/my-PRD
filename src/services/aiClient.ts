@@ -12,7 +12,11 @@ import type {
   StreamCallbacks,
 } from '../types/prd';
 import { parseReasoningStream } from '../utils/reasoningParser';
-import { compressPromptPairForBudget } from '../utils/llmlinguaCompressor';
+import { withoutPmpromptPractices } from './prdPrompts';
+import {
+  compressPromptPairForBudget,
+  estimateTokenCount,
+} from '../utils/llmlinguaCompressor';
 import {
   compareByRateLimit,
   estimateRateLimits,
@@ -427,8 +431,11 @@ async function executeSingleCandidateStream(params: {
     taskProfile === 'suggestion'
       ? Math.min(2600, Math.max(1200, Math.floor(candidateLimits.tpm * 0.4)))
       : Math.max(1600, Math.floor(candidateLimits.tpm * 0.52));
+  const fitsBudget =
+    estimateTokenCount(systemPrompt) + estimateTokenCount(userPrompt) <=
+    safeMaxInputTokens;
   const budgeted = compressPromptPairForBudget({
-    systemPrompt,
+    systemPrompt: fitsBudget ? systemPrompt : withoutPmpromptPractices(systemPrompt),
     userPrompt,
     maxInputTokens: safeMaxInputTokens,
   });

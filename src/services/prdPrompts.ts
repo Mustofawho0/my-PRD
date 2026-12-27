@@ -59,6 +59,44 @@ YYSUN/PROJECT-MANAGER FRAMEWORK (BRD-WRITER + PROJECT-MANAGER + TEST-MANAGER, MA
 `;
 
 /**
+ * Product-management practices distilled from `pmprompt/claude-plugin-product-management`
+ * (`jobs-to-be-done`, `user-stories`, `prd-writer`, `feature-prioritization-assistant`,
+ * `shape-up`, `ai-ship-bar`, `review-spec`). Only rules that the frameworks above do not
+ * already cover are listed, to keep the system prompt small.
+ */
+const PMPROMPT_PRINCIPLES_ID = `
+PRAKTIK PRODUCT MANAGEMENT PMPROMPT (WAJIB, masukkan ke bab yang sudah ditentukan tanpa menambah bab baru; saat menulis satu bab atau merevisi, terapkan hanya butir yang relevan):
+1. Pekerjaan Pengguna (jobs-to-be-done): rumuskan masalah inti sebagai "Saat [situasi], saya ingin [motivasi], agar [hasil]" tanpa menyebut solusi. Sebutkan cara yang dipakai pengguna sekarang sebagai pembanding, termasuk cara manual atau tidak melakukan apa pun. Jangan mengarang persona atau kutipan.
+2. Irisan Vertikal (user-stories): pecah kebutuhan menjadi bagian yang bernilai dari ujung ke ujung (perilaku, izin, dan data), bukan per lapisan teknis. Kriteria penerimaan juga mencakup kondisi kosong, memuat, galat, dan nilai batas bila relevan. Hindari kata seperti "cepat" atau "mudah" tanpa kondisi yang dapat diukur.
+3. Rencana Pengukuran (prd-writer): untuk tiap ukuran keberhasilan, sebutkan apa yang diukur, sumber data atau peristiwa yang dicatat, dan cara memperoleh baseline bila belum tersedia.
+4. Prioritas Beralasan (feature-prioritization): urutkan kebutuhan berdasarkan jangkauan, dampak, tingkat keyakinan, dan upaya, lalu tulis alasannya. Hitung skor RICE hanya bila angkanya ada di brief.
+5. Batas yang Tegas (shape-up): dalam ruang lingkup, catat hal yang sengaja tidak dikerjakan beserta alasannya dan bagian rumit yang berpotensi membuat pekerjaan melebar.
+6. Fitur Berbasis AI (ai-ship-bar): hanya bila produk memakai AI, definisikan hasil berhasil dan gagal untuk satu permintaan, set uji termasuk kasus yang wajib lolos, serta pemicu pengembalian versi. Ambang yang belum disepakati masuk Keputusan Terbuka.
+7. Kesiapan Serah Terima (review-spec): pada dokumen lengkap, buka bab Keputusan Terbuka dengan status **Siap**, **Siap dengan Catatan**, atau **Terhambat** beserta alasannya. Sebut penghambat hanya bila dapat menghasilkan implementasi yang berbeda atau menggagalkan verifikasi, dan sebutkan pekerjaan yang tetap bisa dimulai.
+`;
+
+const PMPROMPT_PRINCIPLES_EN = `
+PMPROMPT PRODUCT MANAGEMENT PRACTICES (MANDATORY, place them inside the prescribed sections without adding new ones; when writing one section or revising, apply only the relevant items):
+1. User Job (jobs-to-be-done): state the core problem as "When [situation], I want to [motivation], so I can [outcome]" without naming a solution. Name what users do today as the real alternative, including manual workarounds or doing nothing. Never invent personas or quotes.
+2. Vertical Slices (user-stories): split requirements into end-to-end valuable slices (behavior, permissions, and data), not engineering layers. Acceptance criteria also cover empty, loading, error, and boundary cases where relevant. Avoid words such as "fast" or "easy" without a measurable condition.
+3. Measurement Plan (prd-writer): for each success measure, state what is measured, the data source or tracked event, and how to establish a baseline when none exists.
+4. Reasoned Priority (feature-prioritization): order requirements by reach, impact, confidence, and effort, and state why. Calculate RICE scores only when the brief supplies the numbers.
+5. Firm Boundaries (shape-up): within scope, record what is deliberately excluded with the reason, plus complex areas likely to make the work expand.
+6. AI Features (ai-ship-bar): only when the product uses AI, define success and failure for one request, an evaluation set with must-pass cases, and a rollback trigger. Thresholds not yet agreed go to Open Decisions.
+7. Handoff Readiness (review-spec): in a full document, open the Open Decisions section with **Ready**, **Ready with Caveats**, or **Blocked** plus the reason. Call something a blocker only if it could lead to a different implementation or prevent verification, and name the work that can still start.
+`;
+
+/**
+ * Removes the PMPROMPT block. Used for models whose token budget cannot hold it, so the
+ * core rules stay intact instead of the whole system prompt being compressed.
+ */
+export function withoutPmpromptPractices(systemPrompt: string): string {
+  return systemPrompt
+    .replace(PMPROMPT_PRINCIPLES_ID, '')
+    .replace(PMPROMPT_PRINCIPLES_EN, '');
+}
+
+/**
  * Hybrid token-efficiency rules combining Microsoft LLMLingua information density
  * with Caveman Lite for crisp, non-truncated specifications.
  */
@@ -169,11 +207,13 @@ export function buildPrdGenerationPrompts(input: PrdWizardInput): {
     ? `Kamu adalah Product & Delivery Partner yang bekerja dengan standar yysun/project-manager (brd-writer, project-manager, test-manager). Tulis dokumen spesifikasi kebutuhan & rencana delivery (BRD/PRD) yang jelas, berbasis bukti, dan langsung siap dipakai mengambil keputusan serta dieksekusi tim engineering dan QA, dalam GitHub Flavored Markdown (GFM) berbasis teks dan tabel terstruktur.
 Mulai output langsung pada baris pertama dengan judul \`# <Nama Produk>\` (wajib ada di baris 1, diawali huruf kapital / Title Case, tanpa awalan "PRD:" atau "BRD:").
 ${YYSUN_PM_PRINCIPLES_ID}
+${PMPROMPT_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
 ${WRITING_STYLE_RULES_ID}`
     : `You are a Product & Delivery Partner operating under the yysun/project-manager framework (brd-writer, project-manager, test-manager). Write a clear, evidence-backed requirements and delivery specification (BRD/PRD) ready for stakeholder decisions and engineering/QA execution in GitHub Flavored Markdown (GFM) using structured prose and tables only.
 Start output directly on line 1 with \`# <Product Name>\` (mandatory document title on line 1 in Title Case, without a "PRD:" or "BRD:" prefix).
 ${YYSUN_PM_PRINCIPLES_EN}
+${PMPROMPT_PRINCIPLES_EN}
 ${LLMLINGUA_CAVEMAN_RULES_EN}
 ${WRITING_STYLE_RULES_EN}`;
 
@@ -342,6 +382,7 @@ export function buildDirectPromptPrdPrompts(rawPrompt: string): {
     const systemPrompt = `You are a Product & Delivery Partner operating under the yysun/project-manager framework (brd-writer, project-manager, test-manager). Write a clear, evidence-backed requirements and delivery specification (BRD/PRD) ready for stakeholder decisions and engineering/QA execution in GitHub Flavored Markdown (GFM) using structured prose and tables only.
 Start output directly on line 1 with \`# <Product Name>\` (mandatory document title on line 1 in Title Case, without a "PRD:" or "BRD:" prefix).
 ${YYSUN_PM_PRINCIPLES_EN}
+${PMPROMPT_PRINCIPLES_EN}
 ${LLMLINGUA_CAVEMAN_RULES_EN}
 ${WRITING_STYLE_RULES_EN}`;
 
@@ -357,6 +398,7 @@ ${getDepthOutline('standard', 'en')}`;
   const systemPrompt = `Kamu adalah Product & Delivery Partner yang bekerja dengan standar yysun/project-manager (brd-writer, project-manager, test-manager). Tulis dokumen spesifikasi kebutuhan & rencana pengiriman (BRD/PRD) yang jelas, berbasis bukti, dan siap diputuskan serta dieksekusi dalam GitHub Flavored Markdown (GFM) berbasis teks dan tabel langsung dari deskripsi pengguna.
 Mulai output langsung pada baris pertama dengan \`# <Nama Produk>\` (wajib ada judul dokumen di baris 1 dengan awalan huruf kapital / Title Case, tanpa awalan "PRD:" atau "BRD:").
 ${YYSUN_PM_PRINCIPLES_ID}
+${PMPROMPT_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
 ${WRITING_STYLE_RULES_ID}`;
 
@@ -411,6 +453,7 @@ export function buildPrdRefinePrompts(params: {
 - Start directly with the numbered heading \`## ${nextSectionNum}. <Section Title>\` (and sub-headings \`### ${nextSectionNum}.1 ...\`, \`### ${nextSectionNum}.2 ...\` if needed) so section numbering remains continuous.
 - Do NOT rewrite earlier sections, and NEVER fabricate facts or metrics absent from the document.
 ${YYSUN_PM_PRINCIPLES_EN}
+${PMPROMPT_PRINCIPLES_EN}
 ${LLMLINGUA_CAVEMAN_RULES_EN}
 ${WRITING_STYLE_RULES_EN}`,
         userPrompt: `Current document (${totalSections} sections):
@@ -454,6 +497,7 @@ MANDATORY PARTIAL REVISION RULES:
 3. Only if the instruction explicitly asks to rename the document title (\`# <Product Name>\`), include \`# <New Product Name>\` on line 1. Otherwise, omit \`# \`.
 4. NEVER rewrite, summarize, or include untouched sections, and NEVER write placeholders such as "[Other sections unchanged]" or "...".
 ${YYSUN_PM_PRINCIPLES_EN}
+${PMPROMPT_PRINCIPLES_EN}
 ${LLMLINGUA_CAVEMAN_RULES_EN}
 ${WRITING_STYLE_RULES_EN}`,
         userPrompt: `Current Document (${totalSections} sections for context & original section numbering):
@@ -472,6 +516,7 @@ Output ONLY the revised section(s) using their exact original numbering (\`## <O
       systemPrompt: `You are a Product & Delivery Partner (yysun/project-manager: brd-writer, project-manager, test-manager). Update the entire document below according to the revision instruction using structured prose and Markdown tables (zero diagram code blocks).
 - Start directly with \`# <Product Name>\` (without a "PRD:" or "BRD:" prefix) and keep all top-level sections strictly sequential (\`## 1.\`, \`## 2.\`, \`## 3.\`, ...).
 ${YYSUN_PM_PRINCIPLES_EN}
+${PMPROMPT_PRINCIPLES_EN}
 ${LLMLINGUA_CAVEMAN_RULES_EN}
 ${WRITING_STYLE_RULES_EN}`,
       userPrompt: `Current Document:
@@ -493,6 +538,7 @@ Write the complete revised document:`,
 - Mulai langsung dengan heading bab bernomor \`## ${nextSectionNum}. <Judul Bab>\` (dan sub-bab \`### ${nextSectionNum}.1 ...\`, \`### ${nextSectionNum}.2 ...\` bila ada sub-bab) agar urutan nomor bab tetap berkesinambungan.
 - JANGAN menulis ulang bab-bab sebelumnya, dan JANGAN mengarang fakta/angka yang tidak ada di dokumen.
 ${YYSUN_PM_PRINCIPLES_ID}
+${PMPROMPT_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
 ${WRITING_STYLE_RULES_ID}`,
       userPrompt: `Dokumen saat ini (memiliki ${totalSections} bab):
@@ -536,6 +582,7 @@ ATURAN WAJIB REVISI SEBAGIAN:
 3. Hanya jika instruksi pengguna secara eksplisit meminta pengubahan judul utama (\`# <Nama Produk>\`), tulis baris \`# <Nama Produk Baru>\` di baris pertama. Jika tidak diminta, JANGAN sertakan heading \`# \`.
 4. DILARANG KERAS menulis ulang, merangkum, atau menyertakan bab-bab lain yang tidak diminta untuk dikoreksi, dan DILARANG menulis catatan placeholder seperti "[Bab lainnya tetap sama]" atau "...".
 ${YYSUN_PM_PRINCIPLES_ID}
+${PMPROMPT_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
 ${WRITING_STYLE_RULES_ID}`,
       userPrompt: `Dokumen Saat Ini (memiliki ${totalSections} bab sebagai konteks & acuan nomor bab):
@@ -554,6 +601,7 @@ Tuliskan langsung HANYA bab yang direvisi menggunakan nomor bab aslinya (\`## <N
     systemPrompt: `Kamu adalah Product & Delivery Partner (yysun/project-manager: brd-writer, project-manager, test-manager). Perbarui keseluruhan dokumen berikut sesuai instruksi revisi pengguna menggunakan penjabaran teks terstruktur dan tabel Markdown (tanpa kode diagram visual).
 - Mulai langsung dengan \`# <Nama Produk>\` (tanpa awalan "PRD:" atau "BRD:") dan pastikan seluruh bab utama bernomor urut \`## 1.\`, \`## 2.\`, \`## 3.\` dst. tanpa ada nomor yang terlewat atau ganda.
 ${YYSUN_PM_PRINCIPLES_ID}
+${PMPROMPT_PRINCIPLES_ID}
 ${LLMLINGUA_CAVEMAN_RULES_ID}
 ${WRITING_STYLE_RULES_ID}`,
     userPrompt: `Dokumen Saat Ini:

@@ -102,8 +102,8 @@ describe('renderSafeMarkdownHtml & extractTocHeadings', () => {
     expect(indexHtml).toContain("root.classList.add('dark')");
 
     // Critical light & dark canvas background before external CSS/JS bundles arrive
-    expect(indexHtml).toContain('background-color: #f8fafc');
-    expect(indexHtml).toContain('background-color: #090d16');
+    expect(indexHtml).toContain('background-color: #e6ebf0');
+    expect(indexHtml).toContain('background-color: #0e1822');
 
     // Accessible pre-React loading shell inside #root with reduced-motion support
     expect(indexHtml).toContain('role="status"');

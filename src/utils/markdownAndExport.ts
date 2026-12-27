@@ -119,12 +119,12 @@ export function exportPrdAsStandaloneHtml(doc: PrdDocument): void {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${safeTitle}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=swap" rel="stylesheet" />
   <style>
     body {
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      color: #0f172a;
-      background: #f8fafc;
+      font-family: 'Atkinson Hyperlegible Next', 'Segoe UI', system-ui, sans-serif;
+      color: #14202b;
+      background: #e6ebf0;
       margin: 0;
       padding: 2.5rem 1.25rem;
       line-height: 1.7;
@@ -134,19 +134,19 @@ export function exportPrdAsStandaloneHtml(doc: PrdDocument): void {
       margin: 0 auto;
       background: #ffffff;
       padding: 2.5rem 3rem;
-      border-radius: 12px;
-      border: 1px solid #e2e8f0;
+      border-radius: 2px;
+      border: 1px solid #ced8e2;
     }
-    h1 { font-size: 1.9rem; border-bottom: 2px solid #0d9488; padding-bottom: 0.6rem; margin-top: 0; }
-    h2 { font-size: 1.4rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.35rem; margin-top: 2rem; }
+    h1 { color: #12467f; font-size: 2.375rem; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.5rem; line-height: 1.25; margin: 2.5rem 0 0.75rem; }
     h3 { font-size: 1.15rem; margin-top: 1.4rem; }
     p, li, blockquote { text-align: justify; text-justify: inter-word; }
     table { width: 100%; border-collapse: collapse; margin: 1.2rem 0; font-size: 0.92rem; }
-    th, td { border: 1px solid #cbd5e1; padding: 0.6rem 0.8rem; text-align: left; }
-    th { background: #f0fdfa; }
-    blockquote { border-left: 4px solid #0d9488; margin: 1rem 0; padding: 0.6rem 1rem; background: #f0fdfa; }
-    pre { background: #0f172a; color: #e2e8f0; padding: 1rem; border-radius: 8px; overflow-x: auto; font-family: 'JetBrains Mono', monospace; }
-    code { font-family: 'JetBrains Mono', monospace; font-size: 0.88em; }
+    th, td { border-bottom: 1px solid #ced8e2; padding: 0.6rem 1rem 0.6rem 0; text-align: left; vertical-align: top; }
+    th { border-bottom: 2px solid #14202b; }
+    blockquote { margin: 1rem 0; padding: 0.75rem 1rem; background: #f1f4f8; }
+    pre { background: #f1f4f8; border: 1px solid #ced8e2; padding: 1rem; border-radius: 4px; overflow-x: auto; font-family: 'Atkinson Hyperlegible Mono', monospace; }
+    code { font-family: 'Atkinson Hyperlegible Mono', monospace; font-size: 0.88em; }
   </style>
 </head>
 <body>

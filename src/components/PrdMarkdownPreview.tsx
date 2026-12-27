@@ -1,5 +1,5 @@
-import { memo, useMemo, useState } from 'react';
-import { BrainCircuit, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, FilePlus2, Loader2 } from 'lucide-react';
 import { renderSafeMarkdownHtml } from '../utils/markdownAndExport';
 import { ensureDocumentTitleHeading } from '../utils/prdNormalizer';
 
@@ -14,7 +14,18 @@ interface PrdMarkdownPreviewProps {
 
 const HtmlSegment = memo(function HtmlSegment({ content }: { content: string }) {
   const safeHtml = useMemo(() => renderSafeMarkdownHtml(content), [content]);
-  return <div dangerouslySetInnerHTML={{ __html: safeHtml }} />;
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Setiap bab (h2) dan isinya mendapat satu warna penanda, sama dengan daftar isi.
+  useLayoutEffect(() => {
+    let chapter = -1;
+    for (const el of ref.current?.children ?? []) {
+      if (el.tagName === 'H2') chapter += 1;
+      el.classList.add(`hue-${Math.max(chapter, 0) % 4}`);
+    }
+  }, [safeHtml]);
+
+  return <div ref={ref} dangerouslySetInnerHTML={{ __html: safeHtml }} />;
 });
 
 export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
@@ -37,23 +48,21 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
   return (
     <div className="print-container">
       {(hasReasoning || isThinking) && (
-        <div className="no-print mb-6 rounded-xl border border-teal-200 dark:border-teal-900/70 bg-teal-50/60 dark:bg-teal-950/30 overflow-hidden">
+        <div className="no-print mb-6 rounded-md border border-rule overflow-hidden">
           <button
             type="button"
             onClick={() => setShowReasoning((prev) => !prev)}
             aria-expanded={showReasoning || isThinking}
-            className="cursor-pointer w-full flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 text-left text-xs font-semibold text-teal-900 dark:text-teal-200 hover:bg-teal-100/60 dark:hover:bg-teal-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+            className="cursor-pointer w-full flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 text-left text-sm font-semibold hover:bg-hover transition-colors"
           >
             <span className="inline-flex items-center gap-2 min-w-0">
               {isThinking ? (
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin text-teal-700 dark:text-teal-400" aria-hidden="true" />
-              ) : (
-                <BrainCircuit className="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
-              )}
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin text-soft" aria-hidden="true" />
+              ) : null}
               <span className="leading-snug">
                 {isThinking
-                  ? 'Model AI sedang menganalisis arsitektur & kebutuhan produk (Reasoning)...'
-                  : 'Proses Penalaran Model AI (DeepSeek / Qwen / Gemini Reasoning)'}
+                  ? 'AI sedang menganalisis kebutuhan produk...'
+                  : 'Catatan penalaran AI'}
               </span>
             </span>
             {showReasoning || isThinking ? (
@@ -64,7 +73,7 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
           </button>
 
           {(showReasoning || isThinking) && hasReasoning && (
-            <div className="px-3.5 sm:px-4 py-3 border-t border-teal-200/70 dark:border-teal-900/60 text-xs text-slate-700 dark:text-slate-300 font-mono whitespace-pre-wrap break-words max-h-56 overflow-y-auto bg-white/70 dark:bg-slate-950/60">
+            <div className="px-3.5 sm:px-4 py-3 border-t border-note-rule text-sm text-ink font-mono whitespace-pre-wrap break-words max-h-56 overflow-y-auto bg-paper">
               {reasoningContent}
             </div>
           )}
@@ -76,7 +85,7 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
           <div
             role="status"
             aria-live="polite"
-            className="py-16 flex flex-col items-center justify-center gap-3 text-center text-sm text-teal-800 dark:text-teal-300"
+            className="py-16 flex flex-col items-center justify-center gap-3 text-center text-sm text-ink"
           >
             <Loader2 className="w-6 h-6 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             <p className="font-medium">
@@ -84,12 +93,13 @@ export const PrdMarkdownPreview = memo(function PrdMarkdownPreview({
             </p>
           </div>
         ) : (
-          <div className="no-print py-16 text-center space-y-2 text-sm text-slate-500 dark:text-slate-400">
-            <p className="font-semibold text-slate-700 dark:text-slate-300">
+          <div className="no-print max-w-md space-y-2 text-soft">
+            <FilePlus2 className="w-10 h-10 text-pen" strokeWidth={1.5} aria-hidden="true" />
+            <p className="text-2xl font-bold tracking-tight text-ink">
               Dokumen ini masih kosong
             </p>
-            <p className="text-xs max-w-md mx-auto">
-              Ketik ide produk pada kotak prompt di atas untuk membuat PRD lengkap secara otomatis, atau tulis langsung di tab Editor.
+            <p>
+              Tulis ide aplikasi di kolom paling atas lalu tekan Buat PRD. Mau menulis sendiri? Buka mode Tulis.
             </p>
           </div>
         )

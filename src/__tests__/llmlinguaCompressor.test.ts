@@ -6,6 +6,7 @@ import {
   buildPrdGenerationPrompts,
   buildPrdRefinePrompts,
   QUICK_REFINE_ACTIONS,
+  withoutPmpromptPractices,
 } from '../services/prdPrompts';
 import {
   compressPrdContextLongLLMLingua,
@@ -198,6 +199,22 @@ ${longParagraph('jadwal rilis bertahap')}`;
     const direct = buildDirectPromptPrdPrompts('Aplikasi manajemen jadwal dokter klinik');
     expect(direct.systemPrompt).toContain('YYSUN/PROJECT-MANAGER');
     expect(direct.systemPrompt).toContain('LLMLINGUA x CAVEMAN LITE');
+
+    for (const prompt of [genId.systemPrompt, direct.systemPrompt]) {
+      expect(prompt).toContain('PRAKTIK PRODUCT MANAGEMENT PMPROMPT');
+      expect(prompt).toContain('Saat [situasi], saya ingin [motivasi], agar [hasil]');
+      expect(prompt).toContain('Terhambat');
+    }
+    expect(genEn.systemPrompt).toContain('PMPROMPT PRODUCT MANAGEMENT PRACTICES');
+    expect(genEn.systemPrompt).toContain('Ready with Caveats');
+
+    // Low-TPM models drop only this block and keep every core rule within budget.
+    const coreOnly = withoutPmpromptPractices(genId.systemPrompt);
+    expect(coreOnly).not.toContain('PMPROMPT');
+    expect(coreOnly).toContain('YYSUN/PROJECT-MANAGER');
+    expect(
+      estimateTokenCount(coreOnly) + estimateTokenCount(genId.userPrompt),
+    ).toBeLessThanOrEqual(Math.floor(6000 * 0.52));
 
     const actionIds = QUICK_REFINE_ACTIONS.map((a) => a.id);
     expect(actionIds).toContain('business_flow');

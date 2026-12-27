@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FilePenLine,
   History,
   Loader2,
+  PencilLine,
+  Plus,
   RefreshCw,
-  RotateCcw,
   Send,
-  Sparkles,
   Square,
-  Wand2,
 } from 'lucide-react';
 import {
   generateAiCompletionStream,
@@ -299,31 +299,17 @@ export function AiRefineBar({
   return (
     <section
       aria-label='Asisten Revisi PRD AI'
-      className='no-print rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-4 space-y-3'
+      className='hue-2 no-print card bg-hue-tint border-hue-rule p-4 space-y-3'
     >
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex flex-wrap items-center gap-2 min-w-0'>
-          <Sparkles
-            className='w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400'
-            aria-hidden='true'
-          />
-          <h3 className='text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 leading-snug'>
-            Asisten Co-Pilot PRD (Tambah Bagian / Pertajam Spesifikasi)
-          </h3>
-          {hasDocContent && (
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                isUsingAiSuggestions
-                  ? 'bg-teal-100 text-teal-900 dark:bg-teal-950/80 dark:text-teal-300'
-                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-              }`}
-            >
-              {isUsingAiSuggestions ? 'Saran AI Dinamis' : 'Kontekstual Dokumen'}
-            </span>
-          )}
-        </div>
+      <div className='relative flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
+        <h2 className='font-bold flex items-center gap-2.5'>
+          <span className='icon-tile'>
+            <FilePenLine className='w-4 h-4' aria-hidden='true' />
+          </span>
+          Revisi AI
+        </h2>
 
-        <div className='flex items-center gap-1.5'>
+        <div className='flex items-center gap-3 text-sm'>
           {/* On-Demand AI Contextual Suggestions Button */}
           {hasDocContent && (
             <button
@@ -331,119 +317,74 @@ export function AiRefineBar({
               onClick={() => void fetchAiSuggestions(isUsingAiSuggestions)}
               disabled={isGenerating || isLoadingSuggestions || !canSuggestWithAi}
               title={
-                !canSuggestWithAi
-                  ? 'Aktifkan API Key AI terlebih dahulu untuk membuat saran AI khusus dokumen ini'
-                  : isUsingAiSuggestions
-                    ? 'Buat ulang saran Co-Pilot baru berdasarkan isi dokumen terkini'
-                    : 'Analisis isi dokumen dengan AI untuk menyusun saran penambahan & penajaman spesifik'
+                canSuggestWithAi
+                  ? 'Baca isi dokumen lalu susun saran revisi baru'
+                  : 'Atur API Key AI terlebih dahulu untuk meminta saran'
               }
-              className='cursor-pointer inline-flex items-center gap-1.5 min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-semibold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border border-teal-200/80 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+              className='link-button'
             >
               {isLoadingSuggestions ? (
                 <Loader2
                   className='w-3.5 h-3.5 shrink-0 animate-spin motion-reduce:animate-none'
                   aria-hidden='true'
                 />
-              ) : isUsingAiSuggestions ? (
-                <RefreshCw className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
               ) : (
-                <Wand2 className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+                <RefreshCw className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
               )}
               <span>
                 {isLoadingSuggestions
-                  ? 'Menganalisis...'
+                  ? 'Membaca...'
                   : isUsingAiSuggestions
-                    ? 'Segarkan Saran AI'
-                    : 'Saran AI'}
+                    ? 'Ganti saran'
+                    : 'Minta saran'}
               </span>
             </button>
           )}
 
           {/* Version History Undo Dropdown */}
           {history.length > 0 && (
-            <div className='relative'>
-              <button
-                type='button'
-                onClick={() => setShowHistoryMenu((prev) => !prev)}
-                aria-expanded={showHistoryMenu}
-                className='cursor-pointer inline-flex items-center gap-1.5 min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
-              >
-                <History className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
-                <span>Riwayat Versi ({history.length})</span>
-              </button>
-
-              {showHistoryMenu && (
-                <div className='absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] z-30 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2 shadow-lg space-y-1'>
-                  <p className='px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400'>
-                    Pulihkan Versi Sebelumnya:
-                  </p>
-                  <div className='max-h-52 overflow-y-auto space-y-1'>
-                    {history.map((snap) => (
-                      <button
-                        key={snap.id}
-                        type='button'
-                        onClick={() => {
-                          onRestoreVersion(snap);
-                          setShowHistoryMenu(false);
-                        }}
-                        className='cursor-pointer w-full flex items-center justify-between gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg text-left text-xs hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-800 dark:text-slate-200 transition-colors'
-                      >
-                        <div className='truncate'>
-                          <span className='font-medium block truncate'>
-                            {snap.label}
-                          </span>
-                          <span className='text-[10px] text-slate-500 dark:text-slate-400'>
-                            {new Date(snap.timestamp).toLocaleTimeString(
-                              'id-ID',
-                              {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                second: '2-digit',
-                              },
-                            )}
-                          </span>
-                        </div>
-                        <RotateCcw
-                          className='w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400'
-                          aria-hidden='true'
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <button
+              type='button'
+              onClick={() => setShowHistoryMenu((prev) => !prev)}
+              aria-expanded={showHistoryMenu}
+              className='link-button'
+            >
+              <History className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+              Riwayat ({history.length})
+            </button>
           )}
         </div>
+
+        {showHistoryMenu && history.length > 0 && (
+          <div className='absolute right-0 top-full mt-1.5 w-72 max-w-full z-20 rounded-md bg-paper border border-edge py-1.5 shadow-lg'>
+            <p className='px-4 py-1 text-sm text-soft'>Pulihkan ke versi</p>
+            <div className='max-h-60 overflow-y-auto'>
+              {history.map((snap) => (
+                <button
+                  key={snap.id}
+                  type='button'
+                  onClick={() => {
+                    onRestoreVersion(snap);
+                    setShowHistoryMenu(false);
+                  }}
+                  className='menu-item block'
+                >
+                  <span className='font-semibold block truncate'>
+                    {snap.label}
+                  </span>
+                  <span className='text-soft'>
+                    {new Date(snap.timestamp).toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
-
-      {/* Dynamic Contextual Quick Action Chips */}
-      {displayedActions.length > 0 && (
-        <div className='flex flex-wrap gap-1.5'>
-          {displayedActions.map((act) => (
-            <button
-              key={act.id}
-              type='button'
-              disabled={isGenerating || isLoadingSuggestions}
-              title={act.reason || act.prompt}
-              onClick={() => onRunRefine(act.prompt, act.mode, act.label)}
-              className={`cursor-pointer px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium text-left border disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                act.mode === 'correct'
-                  ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200 border-amber-200/80 dark:border-amber-800/70 hover:bg-amber-100/70 dark:hover:bg-amber-900/40'
-                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border-slate-200/80 dark:border-slate-700/80 hover:bg-teal-50 dark:hover:bg-teal-950/50 hover:border-teal-300 dark:hover:border-teal-700'
-              }`}
-            >
-              {act.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {suggestionsError && (
-        <p className='text-[11px] text-amber-700 dark:text-amber-300'>
-          {suggestionsError}
-        </p>
-      )}
 
       {/* Custom Instruction Form */}
       <form
@@ -458,11 +399,11 @@ export function AiRefineBar({
           value={mode}
           onChange={(e) => setMode(e.target.value as RefineMode)}
           disabled={isGenerating}
-          className='min-h-10 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600'
+          className='min-h-10 px-3 rounded-md text-sm font-semibold bg-paper border border-edge'
         >
-          <option value='append'>Tambah Bagian Baru</option>
-          <option value='correct'>Revisi Sebagian PRD</option>
-          <option value='rewrite'>Revisi Seluruh PRD</option>
+          <option value='append'>Tambah bagian baru</option>
+          <option value='correct'>Ubah sebagian</option>
+          <option value='rewrite'>Tulis ulang semuanya</option>
         </select>
 
         <label htmlFor='ai-custom-instruction' className='sr-only'>
@@ -476,34 +417,69 @@ export function AiRefineBar({
           disabled={isGenerating}
           placeholder={
             mode === 'append'
-              ? "Ketik bagian baru yang ingin ditambahkan (mis. 'Tambahkan alur pembayaran QRIS & webhook notifikasi')..."
+              ? 'Misalnya: alur pembayaran QRIS'
               : mode === 'correct'
-                ? "Ketik bagian spesifik yang ingin dikoreksi (mis. 'Perbaiki Bab 4 User Stories' atau 'Ubah target latensi Bab 7 ke < 150 ms')..."
-                : 'Ketik instruksi perombakan menyeluruh untuk seluruh dokumen PRD...'
+                ? 'Misalnya: perbaiki user stories bab 4'
+                : 'Misalnya: ubah fokus ke pengguna B2B'
           }
-          className='flex-1 min-h-10 px-3.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600'
+          className='flex-1 min-w-0 min-h-10 px-3 rounded-md text-base sm:text-sm bg-paper border border-edge placeholder:text-soft'
         />
 
         {isGenerating ? (
           <button
             type='button'
             onClick={onStopGeneration}
-            className='cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600'
+            className='btn bg-danger hover:bg-danger-hover text-white'
           >
-            <Square className='w-3.5 h-3.5 fill-current' aria-hidden='true' />
-            <span>Hentikan</span>
+            <Square className='w-3.5 h-3.5 shrink-0' aria-hidden='true' />
+            Hentikan
           </button>
         ) : (
           <button
             type='submit'
             disabled={!customInstruction.trim()}
-            className='cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-500 dark:hover:bg-teal-400 dark:text-slate-950 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+            className='btn-primary'
           >
-            <Send className='w-3.5 h-3.5' aria-hidden='true' />
-            <span>Jalankan AI</span>
+            <Send className='w-4 h-4 shrink-0' aria-hidden='true' />
+            Revisi
           </button>
         )}
       </form>
+
+      {/* Dynamic Contextual Quick Actions */}
+      {displayedActions.length > 0 && (
+        <ul
+          className='flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 sm:pb-0 text-sm'
+        >
+          {displayedActions.map((act) => {
+            const ActionIcon = act.mode === 'append' ? Plus : PencilLine;
+            return (
+              <li
+                key={act.id}
+                className={`${act.mode === 'append' ? 'hue-1' : 'hue-3'} shrink-0 w-60 sm:w-auto`}
+              >
+                <button
+                  type='button'
+                  disabled={isGenerating || isLoadingSuggestions}
+                  title={act.reason || act.prompt}
+                  onClick={() => onRunRefine(act.prompt, act.mode, act.label)}
+                  className='cursor-pointer w-full h-full flex items-start gap-2 rounded-md border border-hue-rule border-l-[3px] border-l-hue bg-paper px-3 py-2 text-left leading-snug transition-colors hover:border-hue disabled:opacity-60 disabled:cursor-not-allowed'
+                >
+                  <ActionIcon
+                    className='w-4 h-4 shrink-0 mt-0.5 text-hue'
+                    aria-hidden='true'
+                  />
+                  {act.label.replace(/^\+\s*/, '')}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {suggestionsError && (
+        <p className='text-sm text-warn-ink'>{suggestionsError}</p>
+      )}
     </section>
   );
 }

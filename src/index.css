@@ -2,61 +2,366 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Tema "cetak biru": PRD adalah rancangan sebuah software, jadi warna utamanya
+ * biru Prusia khas gambar teknik. Semua warna berganti lewat variabel di bawah,
+ * jadi komponen tidak memerlukan kelas `dark:`.
+ *
+ * Gradasi khas aplikasi (biru tua, kobalt, hijau laut) ada di `--flow` dan hanya
+ * dipakai pada header, layar penyusunan, dan layar pembuka. Bidang berwarna lain
+ * memakai sapuan tipis dari warna penandanya ke warna tetangganya.
+ *
+ * Empat warna penanda (biru, toska, ungu, mawar) dipasang lewat kelas `hue-*`.
+ * Toska untuk membuat PRD, ungu untuk revisi AI; pada dokumen dan daftar isi,
+ * keempatnya bergantian supaya setiap bab punya warna yang sama di dua tempat.
+ */
+@theme {
+  --font-sans: 'Atkinson Hyperlegible Next', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, Consolas, monospace;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.875rem;
+}
+
+@theme inline {
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-well: var(--well);
+  --color-hover: var(--hover);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --color-pen: var(--pen);
+  --color-side: var(--side);
+  --color-side-hover: var(--side-hover);
+  --color-side-edge: var(--side-edge);
+  --color-side-ink: var(--side-ink);
+  --color-side-soft: var(--side-soft);
+  --color-note: var(--note);
+  --color-note-ink: var(--note-ink);
+  --color-note-rule: var(--note-rule);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-ink: var(--warn-ink);
+  --color-warn-rule: var(--warn-rule);
+  --color-panel: var(--panel);
+  --color-hue: var(--hue);
+  --color-hue-ink: var(--hue-ink);
+  --color-hue-tint: var(--hue-tint);
+  --color-hue-rule: var(--hue-rule);
+  --color-on-hue: var(--on-hue);
+  --color-danger: #b3261e;
+  --color-danger-hover: #8e1d14;
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-rule: var(--danger-rule);
+}
+
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
-    --color-primary: #0f766e;
-    --color-primary-hover: #115e59;
-    --color-on-primary: #ffffff;
-    --color-secondary: #0d9488;
-    --color-accent: #c2410c;
-    --color-on-accent: #ffffff;
-    --color-bg: #f8fafc;
-    --color-surface: #ffffff;
-    --color-surface-muted: #f1f5f9;
-    --color-text: #0f172a;
-    --color-text-muted: #475569;
-    --color-border: #e2e8f0;
+    --desk: #e6ebf0;
+    --paper: #ffffff;
+    --well: #f1f4f8;
+    --hover: #dce5ee;
+    --rule: #ced8e2;
+    --edge: #7f8e9d;
+    --ink: #14202b;
+    --soft: #4b5a69;
+    --action: #12467f;
+    --action-hover: #0d3560;
+    --action-end: #0b6f7b;
+    --on-action: #ffffff;
+    --pen: #12509a;
+    --side: #113a66;
+    --side-hover: #1a4a7d;
+    --side-edge: #3a6696;
+    --side-ink: #f0f6fc;
+    --side-soft: #c3d8ec;
+    --flow: linear-gradient(100deg in oklab, #0b2a52, #12509a 55%, #0b6672);
+    --glow-blue: rgb(64 138 224 / 0.26);
+    --glow-teal: rgb(24 166 152 / 0.2);
+    --glow-plum: rgb(140 104 208 / 0.14);
+    --note: #e1ecf8;
+    --note-ink: #12467f;
+    --note-rule: #afcae6;
+    --warn-bg: #fce8db;
+    --warn-ink: #7a3510;
+    --warn-rule: #e0a582;
+    --danger-bg: #fbe4e4;
+    --danger-ink: #8e1520;
+    --danger-rule: #dd989d;
+    --panel: #eef3fa;
+    --blue: #1f66b5;
+    --blue-ink: #12467f;
+    --blue-tint: #e1ecf8;
+    --blue-rule: #a9c6e6;
+    --teal: #0c7d74;
+    --teal-ink: #0a5b55;
+    --teal-tint: #dcf1ed;
+    --teal-rule: #94cfc6;
+    --plum: #7448ab;
+    --plum-ink: #553282;
+    --plum-tint: #ece5f7;
+    --plum-rule: #c3afe0;
+    --rose: #bd3b5a;
+    --rose-ink: #8c2742;
+    --rose-tint: #f9e4e9;
+    --rose-rule: #e8adbb;
+    --on-hue: #ffffff;
+    --shadow-tint: 18 40 66;
   }
 
   .dark {
-    --color-primary: #14b8a6;
-    --color-primary-hover: #2dd4bf;
-    --color-on-primary: #042f2e;
-    --color-secondary: #0d9488;
-    --color-accent: #fb923c;
-    --color-on-accent: #1c1917;
-    --color-bg: #090d16;
-    --color-surface: #0f172a;
-    --color-surface-muted: #1e293b;
-    --color-text: #f1f5f9;
-    --color-text-muted: #94a3b8;
-    --color-border: #1e293b;
+    --desk: #0e1822;
+    --paper: #16232f;
+    --well: #111c27;
+    --hover: #24374a;
+    --rule: #2a3b4b;
+    --edge: #5f7487;
+    --ink: #e8eef4;
+    --soft: #9fb0c0;
+    --action: #8dbdf2;
+    --action-hover: #b0d2f8;
+    --action-end: #7ad9cc;
+    --on-action: #0b2038;
+    --pen: #93c1f5;
+    --side: #0c2747;
+    --side-hover: #143559;
+    --side-edge: #2d527a;
+    --side-ink: #e6f0fa;
+    --side-soft: #a9c3de;
+    --flow: linear-gradient(100deg in oklab, #081d3a, #0e3c70 55%, #084a55);
+    --glow-blue: rgb(42 110 196 / 0.24);
+    --glow-teal: rgb(20 140 130 / 0.18);
+    --glow-plum: rgb(120 88 196 / 0.14);
+    --note: #17324f;
+    --note-ink: #bbd8f7;
+    --note-rule: #345b84;
+    --warn-bg: #3b2519;
+    --warn-ink: #ffc9a8;
+    --warn-rule: #74492f;
+    --danger-bg: #421c22;
+    --danger-ink: #ffbcc0;
+    --danger-rule: #7f3840;
+    --panel: #111f2d;
+    --blue: #5aa0ea;
+    --blue-ink: #bbd8f7;
+    --blue-tint: #17324f;
+    --blue-rule: #345b84;
+    --teal: #35b3a5;
+    --teal-ink: #a5e6dc;
+    --teal-tint: #12363a;
+    --teal-rule: #2a6a68;
+    --plum: #a483e0;
+    --plum-ink: #d7c6f7;
+    --plum-tint: #2a2646;
+    --plum-rule: #55468a;
+    --rose: #e57c93;
+    --rose-ink: #ffc2cd;
+    --rose-tint: #40232f;
+    --rose-rule: #81455a;
+    --on-hue: #0b1a26;
+    --shadow-tint: 0 0 0;
+  }
+
+  :root,
+  .dark,
+  .hue-0 {
+    --hue: var(--blue);
+    --hue-ink: var(--blue-ink);
+    --hue-tint: var(--blue-tint);
+    --hue-end: var(--teal);
+    --hue-tint-end: var(--teal-tint);
+    --hue-rule: var(--blue-rule);
+  }
+
+  .hue-1 {
+    --hue: var(--teal);
+    --hue-ink: var(--teal-ink);
+    --hue-tint: var(--teal-tint);
+    --hue-end: var(--blue);
+    --hue-tint-end: var(--blue-tint);
+    --hue-rule: var(--teal-rule);
+  }
+
+  .hue-2 {
+    --hue: var(--plum);
+    --hue-ink: var(--plum-ink);
+    --hue-tint: var(--plum-tint);
+    --hue-end: var(--blue);
+    --hue-tint-end: var(--blue-tint);
+    --hue-rule: var(--plum-rule);
+  }
+
+  .hue-3 {
+    --hue: var(--rose);
+    --hue-ink: var(--rose-ink);
+    --hue-tint: var(--rose-tint);
+    --hue-end: var(--plum);
+    --hue-tint-end: var(--plum-tint);
+    --hue-rule: var(--rose-rule);
   }
 
   html {
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.5;
-    background-color: var(--color-bg);
-    color: var(--color-text);
+    background-color: var(--desk);
+    color: var(--ink);
     scroll-behavior: smooth;
     overflow-x: clip;
   }
 
   body {
-    background-color: var(--color-bg);
-    color: var(--color-text);
+    background-color: var(--desk);
+    color: var(--ink);
     margin: 0;
     overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pen);
+    outline-offset: 2px;
+  }
+
+  .bg-side :focus-visible {
+    outline-color: var(--side-ink);
+  }
+
+  input[type='checkbox'] {
+    accent-color: var(--pen);
+  }
+
+  ::selection {
+    background-color: var(--pen);
+    color: var(--paper);
   }
 
   code,
   pre,
   textarea.font-mono {
     font-family: var(--font-mono);
+  }
+}
+
+@layer components {
+  /* Cahaya lembut di belakang meja kerja; diam di tempat saat halaman digulir */
+  .desk-glow {
+    isolation: isolate;
+  }
+
+  .desk-glow::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(50rem 34rem at 96% 4%, var(--glow-teal), transparent 70%),
+      radial-gradient(56rem 40rem at 28% 0%, var(--glow-blue), transparent 70%),
+      radial-gradient(52rem 40rem at 78% 100%, var(--glow-plum), transparent 70%);
+  }
+
+  .flow {
+    background-image: var(--flow);
+  }
+
+  .bg-panel {
+    background-image: linear-gradient(
+      175deg in oklab,
+      var(--panel) 30%,
+      var(--teal-tint)
+    );
+  }
+
+  .bg-hue-tint {
+    background-image: linear-gradient(
+      110deg in oklab,
+      var(--hue-tint) 20%,
+      var(--hue-tint-end)
+    );
+  }
+
+  .bg-hue {
+    background-image: linear-gradient(
+      135deg in oklab,
+      var(--hue) 25%,
+      color-mix(in oklab, var(--hue) 35%, var(--hue-end))
+    );
+  }
+
+  /* Gradasinya bergeser saat disentuh kursor */
+  .bg-action,
+  .btn-primary {
+    background-image: linear-gradient(
+      100deg in oklab,
+      var(--action) 25%,
+      var(--action-end)
+    );
+    background-size: 180% 100%;
+  }
+
+  :is(.bg-action, .btn-primary):hover:not(:disabled) {
+    background-position: 100% 0;
+  }
+
+  .card {
+    @apply bg-paper border border-rule rounded-lg;
+    box-shadow:
+      0 1px 2px rgb(var(--shadow-tint) / 0.08),
+      0 8px 20px -10px rgb(var(--shadow-tint) / 0.28);
+  }
+
+  /* Kotak kecil berwarna di belakang ikon */
+  .icon-tile {
+    @apply inline-flex items-center justify-center shrink-0 w-9 h-9 rounded-md bg-hue text-on-hue;
+  }
+
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-quiet,
+  .btn-status,
+  .btn-side {
+    @apply cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-10 px-3.5 rounded-md text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,background-position] duration-300 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply bg-action text-on-action hover:bg-action-hover;
+  }
+
+  .btn-secondary {
+    @apply bg-paper border border-edge hover:bg-hover;
+  }
+
+  .btn-quiet {
+    @apply hover:bg-hover;
+  }
+
+  .btn-status {
+    @apply px-2.5 bg-white/10 border border-white/25 text-side-ink hover:bg-white/20;
+  }
+
+  .btn-status.is-warn {
+    @apply bg-warn-bg border-warn-rule text-warn-ink;
+  }
+
+  .btn-status.is-danger {
+    @apply bg-danger-bg border-danger-rule text-danger-ink;
+  }
+
+  .btn-side {
+    @apply border border-transparent hover:bg-white/15;
+  }
+
+  .link-button {
+    @apply cursor-pointer inline-flex items-center gap-1.5 rounded-sm text-pen hover:underline underline-offset-2 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .menu-item {
+    @apply cursor-pointer flex items-center gap-2.5 w-full px-4 py-2 text-left text-sm hover:bg-hover;
   }
 }
 
@@ -72,99 +377,108 @@
   }
 }
 
-/* Markdown Rendered PRD Typography (Mobile-First Responsive) */
+/* Isi dokumen PRD */
 .prd-prose {
   color: inherit;
   line-height: 1.65;
-  font-size: 0.925rem;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 
-.prd-prose h1 {
-  font-size: 1.45rem;
+.prd-prose h1,
+.prd-prose h2,
+.prd-prose h3,
+.prd-prose h4 {
   font-weight: 700;
-  line-height: 1.25;
-  margin-top: 0;
-  margin-bottom: 0.9rem;
-  padding-bottom: 0.55rem;
-  border-bottom: 2px solid rgba(13, 148, 136, 0.25);
+  text-wrap: balance;
+  scroll-margin-top: 8.5rem;
+}
+
+.prd-prose h1 {
+  font-size: 1.75rem;
+  line-height: 1.15;
   letter-spacing: -0.02em;
+  margin: 0 0 1.5rem;
 }
 
 .prd-prose h2 {
-  font-size: 1.2rem;
-  font-weight: 700;
-  line-height: 1.35;
-  margin-top: 1.65rem;
-  margin-bottom: 0.7rem;
-  padding-bottom: 0.35rem;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 1.375rem;
+  line-height: 1.25;
   letter-spacing: -0.01em;
-  scroll-margin-top: 7.5rem;
+  margin: 2.5rem 0 0.75rem;
 }
 
 .prd-prose h3 {
-  font-size: 1.05rem;
-  font-weight: 600;
-  line-height: 1.4;
-  margin-top: 1.25rem;
-  margin-bottom: 0.45rem;
-  scroll-margin-top: 7.5rem;
-}
-
-@media (min-width: 640px) {
-  .prd-prose {
-    line-height: 1.7;
-    font-size: 0.965rem;
-  }
-
-  .prd-prose h1 {
-    font-size: 1.875rem;
-    margin-bottom: 1rem;
-    padding-bottom: 0.65rem;
-  }
-
-  .prd-prose h2 {
-    font-size: 1.375rem;
-    margin-top: 2rem;
-    margin-bottom: 0.75rem;
-    scroll-margin-top: 5rem;
-  }
-
-  .prd-prose h3 {
-    font-size: 1.125rem;
-    margin-top: 1.4rem;
-    margin-bottom: 0.5rem;
-    scroll-margin-top: 5rem;
-  }
+  font-size: 1.125rem;
+  line-height: 1.35;
+  margin: 1.75rem 0 0.5rem;
 }
 
 .prd-prose h4 {
   font-size: 1rem;
-  font-weight: 600;
-  margin-top: 1.1rem;
-  margin-bottom: 0.4rem;
+  margin: 1.25rem 0 0.4rem;
+}
+
+@media (min-width: 640px) {
+  .prd-prose h1 {
+    font-size: 2.375rem;
+  }
+
+  .prd-prose h2 {
+    font-size: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .prd-prose h1,
+  .prd-prose h2,
+  .prd-prose h3,
+  .prd-prose h4 {
+    scroll-margin-top: 5.5rem;
+  }
+}
+
+/* Teks dibatasi agar nyaman dibaca; tabel dan kode boleh selebar kertas. */
+.prd-prose :is(h1, h2, h3, h4, p, ul, ol, blockquote) {
+  max-width: 46rem;
+}
+
+/* Warna bab: garis di bawah judul bab, lalu dipakai lagi oleh isinya. */
+.prd-prose h2 {
+  color: var(--hue-ink);
+  padding-bottom: 0.5rem;
+  border-bottom: 3px solid var(--hue);
+  border-image: linear-gradient(
+      90deg in oklab,
+      var(--hue),
+      var(--hue-end) 60%,
+      transparent
+    )
+    1;
+}
+
+.prd-prose h3 {
+  color: var(--hue-ink);
 }
 
 .prd-prose p {
-  margin-top: 0.65rem;
-  margin-bottom: 0.85rem;
+  margin: 0.65rem 0 0.9rem;
+}
+
+/* Rata kanan-kiri untuk teks isi; tabel tetap rata kiri. */
+.prd-prose :is(p, li, blockquote) {
   text-align: justify;
   text-justify: inter-word;
 }
 
-.prd-prose ul,
-.prd-prose ol {
-  margin-top: 0.5rem;
-  margin-bottom: 1rem;
-  padding-left: 1.25rem;
+.prd-prose :is(th, td) :is(p, li) {
+  text-align: left;
 }
 
-@media (min-width: 640px) {
-  .prd-prose ul,
-  .prd-prose ol {
-    padding-left: 1.5rem;
-  }
+.prd-prose ul,
+.prd-prose ol {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.4rem;
 }
 
 .prd-prose ul {
@@ -176,73 +490,101 @@
 }
 
 .prd-prose li {
-  margin-top: 0.3rem;
-  margin-bottom: 0.3rem;
-  text-align: justify;
-  text-justify: inter-word;
+  margin: 0.3rem 0;
+}
+
+.prd-prose li::marker {
+  color: var(--hue);
+  font-weight: 700;
 }
 
 .prd-prose blockquote {
-  border-left: 4px solid #0d9488;
-  padding: 0.65rem 1rem;
+  padding: 0.75rem 1rem;
   margin: 1rem 0;
-  background-color: rgba(13, 148, 136, 0.08);
-  border-radius: 0 0.5rem 0.5rem 0;
-  text-align: justify;
-  text-justify: inter-word;
+  background: linear-gradient(
+    100deg in oklab,
+    var(--hue-tint) 20%,
+    var(--hue-tint-end)
+  );
+  border-left: 3px solid var(--hue);
+}
+
+.prd-prose blockquote > :first-child {
+  margin-top: 0;
+}
+
+.prd-prose blockquote > :last-child {
+  margin-bottom: 0;
 }
 
 .prd-prose code:not(pre code) {
   font-family: var(--font-mono);
-  font-size: 0.85em;
-  padding: 0.15rem 0.4rem;
-  border-radius: 0.35rem;
-  background-color: rgba(148, 163, 184, 0.2);
+  font-size: 0.9em;
+  padding: 0.1rem 0.3rem;
+  border-radius: 3px;
+  background-color: var(--well);
 }
 
 .prd-prose pre {
   font-family: var(--font-mono);
-  font-size: 0.8rem;
-  padding: 0.85rem;
-  border-radius: 0.65rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  padding: 1rem;
+  border-radius: 4px;
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   overflow-wrap: normal;
-  background-color: #0f172a;
-  color: #e2e8f0;
+  background-color: var(--well);
+  color: var(--ink);
   margin: 1rem 0;
-  border: 1px solid #1e293b;
-}
-
-@media (min-width: 640px) {
-  .prd-prose pre {
-    font-size: 0.85rem;
-    padding: 1rem;
-  }
+  border: 1px solid var(--rule);
 }
 
 .prd-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1.15rem 0;
-  font-size: 0.9rem;
+  margin: 1.25rem 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  /* Jangan memotong kata di tengah saat kolom menyempit. */
+  overflow-wrap: break-word;
+}
+
+.prd-prose :is(th, td):first-child {
+  min-width: 4.5rem;
+}
+
+.prd-prose th,
+.prd-prose td {
+  border-bottom: 1px solid var(--rule);
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.prd-prose th {
+  border-bottom: 2px solid var(--hue);
+  background-color: var(--hue-tint);
+  color: var(--hue-ink);
+  font-weight: 700;
+}
+
+.prd-prose tbody tr:nth-child(even) {
+  background-color: var(--well);
 }
 
 @media (max-width: 767px) {
   .prd-prose table {
     display: block;
-    width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     overflow-wrap: normal;
-    font-size: 0.825rem;
   }
 
   .prd-prose th,
   .prd-prose td {
     min-width: 8.5rem;
-    padding: 0.5rem 0.65rem;
   }
 
   .prd-prose th:first-child,
@@ -251,52 +593,73 @@
   }
 }
 
-.prd-prose th,
-.prd-prose td {
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  padding: 0.6rem 0.8rem;
-  text-align: left;
-  vertical-align: top;
-}
-
-.prd-prose th {
-  background-color: rgba(13, 148, 136, 0.1);
-  font-weight: 600;
-}
-
 .prd-prose hr {
   border: 0;
-  border-top: 1px solid rgba(148, 163, 184, 0.3);
-  margin: 1.75rem 0;
+  border-top: 1px solid var(--rule);
+  margin: 2rem 0;
 }
 
 .prd-prose a {
-  color: #0d9488;
+  color: var(--pen);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.dark .prd-prose a {
-  color: #2dd4bf;
-}
-
 /* Print-to-PDF optimization */
 @media print {
-  .no-print {
+  :root,
+  .dark {
+    --desk: #ffffff;
+    --paper: #ffffff;
+    --well: #f2f5f4;
+    --rule: #b9c1c0;
+    --ink: #1d2325;
+    --soft: #525c5e;
+  }
+
+  /* Selalu pakai warna terang di kertas, juga saat aplikasi dalam mode gelap. */
+  .dark {
+    --blue: #1f66b5;
+    --blue-ink: #12467f;
+    --blue-tint: #e1ecf8;
+    --blue-rule: #a9c6e6;
+    --teal: #0c7d74;
+    --teal-ink: #0a5b55;
+    --teal-tint: #dcf1ed;
+    --teal-rule: #94cfc6;
+    --plum: #7448ab;
+    --plum-ink: #553282;
+    --plum-tint: #ece5f7;
+    --plum-rule: #c3afe0;
+    --rose: #bd3b5a;
+    --rose-ink: #8c2742;
+    --rose-tint: #f9e4e9;
+    --rose-rule: #e8adbb;
+    --on-hue: #ffffff;
+  }
+
+  .no-print,
+  .desk-glow::before {
     display: none !important;
   }
 
+  html,
   body,
   .print-container {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #14202b !important;
+  }
+
+  .print-sheet {
+    border: 0 !important;
+    padding: 0 !important;
   }
 
   .prd-prose h1,
   .prd-prose h2,
   .prd-prose h3 {
     page-break-after: avoid;
-    color: #0f172a !important;
+    color: #14202b !important;
   }
 
   .prd-prose table {
